@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>DevDesk</title><link rel="icon" href="icons/icon32.png"><link rel="stylesheet" href="dashboard.css"></head>
+<body>
+<header>
+  <div class="brand"><img src="icons/icon48.png" alt=""><span>DevDesk</span></div>
+  <select id="target" title="Tab target"></select>
+  <button id="attach">Attach</button>
+  <button id="reload" title="Reload tab target agar request awal ikut tertangkap">Reload tab</button>
+  <span id="status" class="pill">…</span>
+  <span id="count" class="muted"></span>
+  <span class="grow"></span>
+  <span id="msg" class="muted"></span>
+</header>
+<nav id="nav"></nav>
+<main id="view"></main>
+<script src="lib/util.js"></script>
+<script src="dashboard.js"></script>
+<script src="views-net.js"></script>
+<script src="views-page.js"></script>
+<script src="views-qa.js"></script>
+<script src="start.js"></script>
+</body></html>
+
+

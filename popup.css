@@ -1,0 +1,9 @@
+body{width:320px;margin:0;padding:16px;font:13px "Segoe UI",system-ui,sans-serif;background:#0f1117;color:#e6e8ee}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:12px}.brand img{width:38px;height:38px;border-radius:10px;box-shadow:0 2px 10px rgba(99,102,241,.45)}h1{margin:0;font-size:18px;background:linear-gradient(90deg,#7c8cff,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.muted{color:#8a91a5}.small{font-size:11px}
+.row{display:flex;justify-content:space-between;align-items:center;margin:10px 0}
+.pill{padding:3px 10px;border-radius:99px;background:#2a3040;font-size:11px;color:#8a91a5}.pill.on{background:rgba(52,211,153,.15);color:#34d399}
+button{width:100%;margin:4px 0;padding:9px;border:1px solid #262b3a;border-radius:8px;background:#1f2331;color:#e6e8ee;cursor:pointer;font:inherit;font-weight:500}
+button:hover{background:#2a3040}button.primary{background:linear-gradient(135deg,#6366f1,#3b82f6);border:0;color:#fff}
+.stack{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}.chip{background:#1f2331;border:1px solid #262b3a;border-radius:99px;padding:2px 10px;font-size:11px}
+#tab{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
