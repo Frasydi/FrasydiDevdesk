@@ -392,7 +392,7 @@
 
   /* ---------- Request Replay Lab ---------- */
   $.view('replay', 'Request Replay Lab', 'Network', async (el) => {
-    el.append(h('p', { class: 'sub' }, 'Mini Postman dari request nyata: edit header/payload/query, replay, lalu bandingkan dengan response asli. Header terlarang browser (Cookie, Origin, Referer) tidak bisa diubah; cookie dikirim otomatis bila "sertakan cookie" aktif.'));
+    el.append(h('p', { class: 'sub' }, 'Mini Postman dari request nyata: edit header/payload/query, replay, lalu bandingkan dengan response asli. Header Origin dan Referer otomatis disamakan dengan request asli, jadi response CORS sama dengan yang dilihat halaman. Cookie dikirim otomatis bila "sertakan cookie" aktif.'));
     const reqs = (await $.reqs(true)).filter((r) => !$.isStatic(r) && /^https?:/.test(r.url));
     const list = h('div', { style: { maxHeight: '75vh', overflow: 'auto' } });
     const ed = h('div');
@@ -412,7 +412,7 @@
       const url = h('input', { value: base, style: { flex: 1, minWidth: '300px' } });
       const ptb = h('div');
       const addP = (k = '', v = '') => {
-        const row = h('div', { class: 'bar', style: { margin: '2px 0' } }, h('input', { value: k, placeholder: 'key', class: 'pk' }), h('input', { value: v, placeholder: 'value', class: 'pv', style: { flex: 1 } }), h('button', { class: 'sm', onclick: () => row.remove() }, ''));
+        const row = h('div', { class: 'bar', style: { margin: '2px 0' } }, h('input', { value: k, placeholder: 'key', class: 'pk' }), h('input', { value: v, placeholder: 'value', class: 'pv', style: { flex: 1 } }), h('button', { class: 'sm', onclick: () => row.remove() }, '\u00D7'));
         ptb.append(row);
       };
       params.forEach(([k, v]) => addP(k, v));
@@ -431,16 +431,28 @@
         hdr.value.split('\n').forEach((l) => { const i = l.indexOf(':'); if (i > 0) headers[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
         return { url: u.href, headers };
       };
-      ed.append(h('div', { class: 'bar' }, method, url), h('h3', {}, 'Query parameter'), ptb, h('button', { class: 'sm', onclick: () => addP() }, 'parameter'),
+      ed.append(h('div', { class: 'bar' }, method, url), h('h3', {}, 'Query parameter'), ptb, h('button', { class: 'sm', onclick: () => addP() }, '+ parameter'),
         h('h3', {}, 'Header (satu per baris)'), hdr, h('h3', {}, 'Body'), body,
         h('div', { class: 'bar' }, h('label', {}, cred, ' sertakan cookie'), h('button', { class: 'primary', onclick: async () => {
           res.textContent = 'Mengirim…';
           let b;
           try { b = build(); } catch (e) { res.textContent = 'URL tidak valid'; return; }
           const t0 = performance.now();
+          let ruleId = 0;
           try {
             const init = { method: method.value, headers: b.headers, credentials: cred.checked ? 'include' : 'omit', cache: 'no-store' };
             if (!/^(GET|HEAD)$/.test(method.value) && body.value) init.body = body.value;
+            const hv = (n) => { const e = Object.entries(r.reqHeaders || {}).find(([k]) => k.toLowerCase() === n); return e && e[1]; };
+            let pageUrl = hv('referer');
+            if (!pageUrl) { try { pageUrl = (await chrome.tabs.get($.tabId)).url; } catch {} }
+            let origin = hv('origin');
+            if (!origin) { try { origin = new URL(pageUrl).origin; } catch {} }
+            if (origin) {
+              ruleId = 9000 + Math.floor(Math.random() * 900);
+              const hdrs = [{ header: 'Origin', operation: 'set', value: origin }];
+              if (pageUrl) hdrs.push({ header: 'Referer', operation: 'set', value: pageUrl });
+              await chrome.declarativeNetRequest.updateSessionRules({ addRules: [{ id: ruleId, priority: 1, action: { type: 'modifyHeaders', requestHeaders: hdrs }, condition: { urlFilter: b.url.split('#')[0], resourceTypes: ['xmlhttprequest'], initiatorDomains: [chrome.runtime.id] } }] });
+            }
             const resp = await fetch(b.url, init);
             const text = await resp.text();
             const dur = performance.now() - t0;
@@ -456,6 +468,7 @@
                 else view.append(await $.compareReqs(cur, nr));
               }), view);
           } catch (e) { res.textContent = ''; res.append(h('div', { class: 'bad-box' }, 'Gagal: ' + e.message)); }
+          finally { if (ruleId) chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ruleId] }).catch(() => {}); }
         } }, 'Kirim'), h('button', { onclick: () => open(cur) }, 'Reset'),
           h('button', { onclick: () => { const b = build(); DD.copy($.curl({ method: method.value, url: b.url, reqHeaders: b.headers, postData: body.value })); $.toast('cURL disalin'); } }, 'Copy cURL')), res);
     }
