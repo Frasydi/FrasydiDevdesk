@@ -4,7 +4,7 @@ const path = require('path');
 
 const root = path.join(__dirname, '..');
 const out = path.join(__dirname, 'web');
-const skip = new Set(['desktop', 'server', 'node_modules', '.git', '.github', '.env', '.env.example', '.gitignore', 'build-config.js', 'README.md', 'package.json', 'package-lock.json']);
+const skip = new Set(['desktop', 'server', 'node_modules', '.git', '.github', 'tests', '.env', '.env.example', '.gitignore', 'build-config.js', 'README.md', 'package.json', 'package-lock.json']);
 
 require('child_process').execFileSync(process.execPath, [path.join(root, 'build-config.js')], { stdio: 'inherit' });
 fs.rmSync(out, { recursive: true, force: true });

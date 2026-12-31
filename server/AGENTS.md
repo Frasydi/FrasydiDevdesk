@@ -7,6 +7,8 @@ Instruksi untuk agent yang membangun **server multiplayer** (repo/folder terpisa
 - Tidak ada secret di source. Semua konfigurasi lewat env.
 - Komunikasi dengan user: bahasa Indonesia, singkat.
 
+> **Tambahan wajib:** fitur Rumah (pagar/gerbang, teman, kunjungan, TV bersama) — lihat `PROMPT-RUMAH.md`. Fitur itu mengubah aturan "tanpa database" di bawah (identitas, teman, dan rumah harus persisten).
+
 ## Konsep: multiplayer = ngobrol saja
 Bukan game. Tidak ada aksi/gameplay antar pemain. Yang ada hanya:
 1. **Suara** (voice chat) dengan **efek 3D/spasial**: volume & arah suara mengikuti posisi pemain di Ruang Pertemuan, plus indikator visual saat seseorang bicara.
@@ -66,7 +68,7 @@ Semua JSON, CORS sesuai `ALLOWED_ORIGINS`.
 
 ## WebSocket
 - URL: `ws(s)://HOST:PORT/ws?v=1`. Versi tak dikenal → tutup `1008`.
-- Satu objek JSON per frame teks: `{ "t": "<tipe>", ... }`. Frame >8 KB / JSON tak valid → `error bad_msg` (3 kali berturut-turut → tutup).
+- Satu objek JSON per frame teks: `{ "t": "<tipe>", ... }`. Frame >8 KB (kecuali `screen` ≤160 KB dan `house_save` ≤ `MAX_HOUSE_BYTES` + 1 KB) / JSON tak valid → `error bad_msg` (3 kali berturut-turut → tutup).
 - Koneksi baru belum di room; kirim `create` atau `join` dulu. Selain itu → `error no_room`.
 - Heartbeat: ping WS tiap 20 dtk; putus jika tak ada pong 45 dtk. Klien boleh `{t:"ping"}` → `{t:"pong"}`.
 
@@ -150,7 +152,7 @@ Kode error: `bad_msg`, `no_room`, `room_full`, `rooms_limit`, `not_host`, `seat_
 - `ts` diisi server (ms epoch). Log server tidak boleh memuat isi chat.
 
 ## Ruang Bersama (yang dilakukan klien — server harus mendukungnya)
-- **Koordinat:** semua `x,z` relatif ke pusat meja (0,0); `yaw`/`pitch` radian; `yaw=0` menghadap -z. Klien menambah offset sendiri untuk menggambar. Ruangan klien berukuran ±6.5 (x) × ±4.5 (z), jadi `|x|,|z| ≤ 8` di server sudah cukup.
+- **Koordinat:** semua `x,z` relatif ke pusat meja (0,0); `yaw`/`pitch` radian; `yaw=0` menghadap -z. Klien menambah offset sendiri untuk menggambar. Ruangan klien berbeda per mode (`meetroom.js`: segi delapan, persegi panjang, kipas) dengan |x| ≤ 7.5 dan |z| ≤ 5.5, jadi `|x|,|z| ≤ 8` di server sudah cukup.
 - **Spawn:** pemain baru **harus** diberi `x=0, z=4, yaw=0, pitch=0, anim:"idle", seat:null` di `joined.players` dan `player_join.player` (klien juga muncul di titik itu). Field `x,z,yaw,pitch,anim,seat` **wajib ada** di tiap `Player` karena klien langsung menggambar avatar dari situ.
 - **Pengiriman posisi:** klien mengirim `move` ≈10 Hz **hanya saat berubah**, juga saat duduk (hanya `yaw`/`pitch` yang berlaku). Klien memakai `yaw,pitch` untuk memutar kepala avatar yang duduk dan mendeteksi siapa yang sedang menatap siapa (lencana 👀 di name tag dan notifikasi 'X menatapmu'). `anim` = `"walk"` bila bergerak, selain itu `"idle"`.
 - **`state`:** siarkan ke semua *kecuali pengirim* (klien mengabaikan id miliknya), isi hanya pemain yang berubah. Klien menghaluskan gerakan (interpolasi), lompatan >6 satuan dianggap teleport.
@@ -160,6 +162,17 @@ Kode error: `bad_msg`, `no_room`, `room_full`, `rooms_limit`, `not_host`, `seat_
 - **Ubah meja:** setelah `table`, siarkan `seat {id, seat:null}` untuk tiap pemain di kursi `≥ seats`. Pemain di kursi yang masih valid **tidak** diberi event; klien memindahkan avatarnya ke pose baru sendiri.
 - **Emot:** klien menggerakkan badan untuk `wave, nod, shake, clap, laugh, thumbsup, think, dance` (≈2.5 dtk) dan gelembung emoji untuk sisanya; server cukup siarkan `emote` ke semua.
 - **Join ulang otomatis:** setelah koneksi putus klien mengirim `join` dengan `code` lama; jika room masih ada, balas `joined` seperti biasa (pemain mendapat `id` baru). Jika room sudah hilang → `no_room` (klien menampilkannya di log).
+
+## Mode ruangan (rapat / kelas / kuliah)
+Aturan di bagian ini mengalahkan batas 12 kursi/pemain di atas.
+- `Table = { shape, seats, mode: "rapat"|"kelas"|"kuliah" }`. `create.table.mode` opsional (default `rapat`); `table.mode` opsional (kosong = tetap). `joined.table` dan broadcast `table` **selalu** memuat `mode` (klien memakainya untuk mendeteksi dukungan).
+- Kursi: 2..12 (`rapat`), 2..24 (`kelas`), 2..32 (`kuliah`). Kapasitas room lounge: 12 saat `rapat`, 32 saat `kelas`/`kuliah`. Kembali ke `rapat` tidak mengeluarkan siapa pun, hanya menolak yang baru masuk.
+- `talk.to` 1–31 id. Batas `rtc` harus menampung ≥300 pesan/dtk (ICE ke 31 peer sekaligus). `MAX_CONN_PER_IP` default 40 (satu jaringan sekolah).
+- `seatPose` untuk `kelas`: `x = [-1.4,1.4,-2.8,2.8,-4.2,4.2][i % 6]`, `z = [-1.2,0.2,1.6,3.0][floor(i/6)]`, `yaw = 0`.
+- `seatPose` untuk `kuliah`: daftar tetap dari baris `[r, sudut]`: `[3.2,[0.17,0.51,0.85]]`, `[4.4,[0.12,0.36,0.6,0.84]]`, `[5.6,[0.1,0.31,0.52,0.73]]`, `[6.8,[0.09,0.27,0.45,0.63,0.81]]`. Per baris, per sudut `a`: `th = -a` lalu `th = +a`; `x = r·sin th`, `z = -4.2 + r·cos th`, `yaw = th`. Kursi `i` = elemen ke-`i`.
+- Berdiri tetap 0.8 di belakang kursi: `(x + 0.8·sin yaw, z + 0.8·cos yaw)`.
+- Angkat tangan, izin bicara, dan layar presentasi berjalan di klien lewat `rtc` (`data.cls`); server cukup relay.
+- Tampilan karakter lengkap dikirim antar klien lewat `rtc` (`data.look`) setiap berubah; `avatar` di server hanya fallback dan field barunya boleh tetap dibuang.
 
 ## Perilaku umum server
 - **Room code:** 6 karakter dari `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, unik. Room kosong dihapus 30 dtk setelah pemain terakhir keluar. Penuh (12) → `room_full`.

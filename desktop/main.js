@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, protocol, net, session, dialog, shell, webContents, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, net, session, dialog, shell, webContents, Tray, Menu, nativeImage, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -6,7 +6,7 @@ const { pathToFileURL } = require('url');
 const WEB = path.join(__dirname, 'web');
 const ROOT = app.isPackaged && fs.existsSync(WEB) ? WEB : path.join(__dirname, '..');
 const MODS = path.join(__dirname, 'node_modules');
-const PART = 'persist:browse';
+const PART = 'persist:browse', TVPART = 'persist:tv';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'fdesk', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 
@@ -92,7 +92,36 @@ ipcMain.handle('tabs:capture', async (_e, opts) => {
   const img = await wc.capturePage();
   return 'data:image/jpeg;base64,' + img.toJPEG(opts.quality || 85).toString('base64');
 });
+ipcMain.handle('win:capture', async (e) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w || w.isDestroyed()) return null;
+  const img = await w.webContents.capturePage();
+  return 'data:image/jpeg;base64,' + img.resize({ width: 768, quality: 'good' }).toJPEG(70).toString('base64');
+});
 ipcMain.on('br:active', (_e, id) => { activeTab = id; });
+// streaming TV ke tamu: hanya webview TV milik jendela peminta yang boleh ditangkap
+ipcMain.handle('tv:sourceId', (e, id) => {
+  const wc = webContents.fromId(id);
+  if (!wc || wc.hostWebContents !== e.sender || wc.session !== session.fromPartition(TVPART)) return null;
+  return wc.getMediaSourceId(e.sender);
+});
+
+// presentasi kelas/kuliah: daftar layar & jendela untuk dipilih host
+ipcMain.handle('screen:sources', async (e) => {
+  if (!dashWin || e.sender !== dashWin.webContents) return [];
+  const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
+  return list.map((s) => ({ id: s.id, name: s.name }));
+});
+
+// log diagnosa multiplayer (userData/dd-mp.log, dikosongkan tiap aplikasi dibuka)
+let mpLog = null;
+const writeLog = (line) => {
+  try {
+    if (!mpLog) { mpLog = path.join(app.getPath('userData'), 'dd-mp.log'); fs.writeFileSync(mpLog, ''); }
+    fs.appendFileSync(mpLog, String(line).slice(0, 600) + '\n');
+  } catch { /* log bukan hal penting */ }
+};
+ipcMain.on('dd:log', (e, line) => { if (dashWin && e.sender === dashWin.webContents) writeLog(line); });
 
 /* ---------- debugger (CDP) ---------- */
 const dbgAttached = new Set();
@@ -129,6 +158,8 @@ function setupDashSession() {
   ses.webRequest.onBeforeSendHeaders((d, cb) => {
     if (dashWin && d.webContentsId === dashWin.webContents.id && /^https?:/.test(d.url)) {
       const h = { ...d.requestHeaders };
+      // YouTube menolak embed tanpa Referer http(s) (origin fdesk:// tidak diterima)
+      if (d.resourceType === 'subFrame' && /^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//.test(d.url)) h.Referer = 'https://frasydi-desk.local/';
       for (const r of dnrRules.values()) {
         if (!d.url.startsWith(r.condition.urlFilter)) continue;
         for (const x of r.action.requestHeaders || []) h[x.header] = x.value;
@@ -231,6 +262,14 @@ ipcMain.on('app:paths', (e) => {
 /* ---------- jendela ---------- */
 app.on('web-contents-created', (_e, wc) => {
   if (wc.getType() !== 'webview') return;
+  if (wc.session === session.fromPartition(TVPART)) {
+    const ok = (u) => { try { return /(^|\.)youtube\.com$|^accounts\.google\.com$|^consent\.google\.com$/.test(new URL(u).hostname); } catch { return false; } };
+    wc.setUserAgent(wc.getUserAgent().replace(/ Electron\/\S+/, ''));
+    wc.setWindowOpenHandler(({ url }) => { if (ok(url)) setImmediate(() => wc.loadURL(url)); return { action: 'deny' }; });
+    wc.on('will-navigate', (ev, url) => { if (!ok(url)) ev.preventDefault(); });
+    wc.on('will-redirect', (ev, url) => { if (!ok(url)) ev.preventDefault(); });
+    return;
+  }
   guests.set(wc.id, wc);
   wc.setWindowOpenHandler(({ url }) => { dashWin?.webContents.send('br:newtab', url); return { action: 'deny' }; });
   wc.on('before-input-event', (ev, input) => {
@@ -275,11 +314,19 @@ function createWindows() {
     webPreferences: { preload: path.join(__dirname, 'preload-app.js'), contextIsolation: false, sandbox: false, webviewTag: true, backgroundThrottling: false },
   });
   dashWin.setMenuBarVisibility(false);
+  if (slot > 1) dashWin.on('page-title-updated', (e, t) => { e.preventDefault(); dashWin.setTitle(`${t} (${slot})`); });
+  const sendBg = () => { if (dashWin && !dashWin.isDestroyed()) dashWin.webContents.send('win:background', !dashWin.isFocused() || !dashWin.isVisible() || dashWin.isMinimized()); };
+  for (const ev of ['blur', 'focus', 'show', 'hide', 'minimize', 'restore']) dashWin.on(ev, sendBg);
   dashWin.webContents.on('will-attach-webview', (_e, wp, params) => {
     delete wp.preloadURL;
-    wp.preload = path.join(__dirname, 'preload-page.js');
-    wp.nodeIntegration = false; wp.contextIsolation = true; wp.sandbox = false; wp.webSecurity = true; wp.backgroundThrottling = false;
+    wp.nodeIntegration = false; wp.contextIsolation = true; wp.webSecurity = true; wp.backgroundThrottling = false;
+    if (params.partition === TVPART) { delete wp.preload; wp.sandbox = true; return; }
+    wp.preload = path.join(__dirname, 'preload-page.js'); wp.sandbox = false;
     params.partition = PART;
+  });
+  dashWin.webContents.on('console-message', (e, level, message) => {
+    const lvl = e.level ?? level;
+    if (lvl === 'error' || lvl === 'warning' || lvl >= 2) writeLog(`${new Date().toISOString()} console ${e.message ?? message}`);
   });
   dashWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   dashWin.loadURL('fdesk://app/dashboard.html');
@@ -287,10 +334,23 @@ function createWindows() {
   dashWin.on('closed', () => { if (bgWin && !bgWin.isDestroyed()) bgWin.destroy(); app.quit(); });
 }
 
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// laptop dua GPU sering menjalankan Electron di GPU terintegrasi; minta GPU diskrit (GTX/RTX)
+app.commandLine.appendSwitch('force_high_performance_gpu');
+// tiap instance memakai profil sendiri: tidak berebut cache, dan di multiplayer terhitung sebagai pemain berbeda
+const baseData = app.getPath('userData');
+let slot = 1;
+while (!app.requestSingleInstanceLock()) {
+  if (++slot > 4) { app.exit(0); break; }
+  const dir = `${baseData}-${slot}`;
+  fs.mkdirSync(dir, { recursive: true });
+  app.setPath('userData', dir);
+}
 app.whenReady().then(() => {
-  const okPerm = (p) => p === 'media' || p === 'audioCapture';
-  session.defaultSession.setPermissionRequestHandler((_wc, p, cb) => cb(okPerm(p)));
-  session.defaultSession.setPermissionCheckHandler((_wc, p) => okPerm(p));
+  // Electron 45: tangkapan layar/tab meminta 'display-capture' (bukan lagi 'media'); hanya untuk dashboard
+  const okPerm = (wc, p) => p === 'media' || p === 'audioCapture' || p === 'pointerLock' || (p === 'display-capture' && !!dashWin && wc === dashWin.webContents);
+  session.defaultSession.setPermissionRequestHandler((wc, p, cb) => cb(okPerm(wc, p)));
+  session.defaultSession.setPermissionCheckHandler((wc, p) => okPerm(wc, p));
   if (process.platform === 'darwin') require('electron').systemPreferences.askForMediaAccess('microphone').catch(() => {});
   storeFile = path.join(app.getPath('userData'), 'storage.json');
   loadStore();

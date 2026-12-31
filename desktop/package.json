@@ -1,6 +1,6 @@
 {
   "name": "frasydi-desk",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "main": "main.js",
   "scripts": {
@@ -9,6 +9,7 @@
     "prestart:nosandbox": "node ../build-config.js",
     "start:nosandbox": "electron . --no-sandbox",
     "stage": "node stage-web.js",
+    "dist:ext": "node build-ext.js",
     "dist": "node stage-web.js && electron-builder",
     "dist:win": "node stage-web.js && electron-builder --win",
     "dist:mac": "node stage-web.js && electron-builder --mac",
@@ -24,13 +25,20 @@
   "author": "Frasydi <frasydi@users.noreply.github.com>",
   "homepage": "https://github.com/Frasydi/FrasydiDevdesk",
   "devDependencies": {
+    "electron": "^45.8.3",
     "electron-builder": "^26.0.0",
-    "electron": "^45.8.3"
+    "esbuild": "^0.28.2"
   },
   "build": {
     "appId": "com.frasydi.desk",
     "productName": "Frasydi Desk",
     "asar": false,
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US",
+      "id"
+    ],
+    "afterPack": "after-pack.js",
     "directories": {
       "output": "dist"
     },
@@ -38,9 +46,14 @@
       "**/*",
       "!dist/**",
       "!stage-web.js",
+      "!build-ext.js",
+      "!after-pack.js",
       "!package-lock.json",
-      "!**/*.map",
+      "!**/*.{map,d.ts,md}",
       "!node_modules/monaco-editor/{dev,esm}/**",
+      "!node_modules/monaco-editor/min/vs/nls/**",
+      "!node_modules/@xterm/*/src/**",
+      "!node_modules/{dompurify,marked,@types,@vscode}/**",
       "!node_modules/electron/**"
     ],
     "win": {

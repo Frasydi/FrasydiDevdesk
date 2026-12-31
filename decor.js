@@ -82,9 +82,18 @@
   const room = {};
   let sel = 'back', saveT = 0;
   const persist = () => { clearTimeout(saveT); saveT = setTimeout(() => store && store.set({ [KEY]: room }), 300); };
-  async function applySurface(name) { if (window.DDRoom) { try { DDRoom.set(name, await compose(name, room[name])); } catch { DDRoom.set(name, null); } } }
+  let remote = null; // tampilan rumah host saat bertamu, tidak pernah disimpan
+  const surfCfg = (name) => (remote ? remote.room : room)[name];
+  async function applySurface(name) {
+    if (!window.DDRoom) return;
+    const cfg = surfCfg(name);
+    let spec = null;
+    try { spec = await compose(name, cfg); } catch { /* pakai bawaan */ }
+    if (surfCfg(name) === cfg) DDRoom.set(name, spec);
+  }
   const HKEY = 'roomH'; let roomH = 5, hT = 0, rcT = 0;
   const applyH = (v) => { roomH = v; if (window.DDRoom && DDRoom.height) { DDRoom.height(v); roomH = DDRoom.roomHeight; photoSync(); clearTimeout(rcT); rcT = setTimeout(applyAll, 250); } };
+  addEventListener('dd:house-reset', () => { roomH = DDRoom.roomHeight; photoSync(); clearTimeout(rcT); rcT = setTimeout(applyAll, 250); if (store) store.set({ [HKEY]: roomH }); });
   const SKEY = 'sign'; let signT = 0, signText = '';
   const applySign = (t) => { if (window.DDRoom && DDRoom.sign) DDRoom.sign(t); };
   const applyAll = () => Promise.all(SURF.map(([n]) => applySurface(n)));
@@ -100,27 +109,63 @@
 
   const AKEY = 'avatar'; let avT = 0, av = null;
   const avSave = () => { clearTimeout(avT); avT = setTimeout(() => store && store.set({ [AKEY]: av }), 300); };
+  const SKINS = ['#ffe0c4', '#f5cba7', '#e0b08c', '#c98e66', '#a86b45', '#7b4a2e', '#553322', '#3b2418', '#9bd17e', '#8ec5ff', '#c4a7ff', '#b8bec9'];
+  const COLORS = ['#111318', '#4b5563', '#9ca3af', '#f8fafc', '#dc2626', '#f97316', '#f59e0b', '#fde047', '#84cc16', '#16a34a', '#0d9488', '#06b6d4', '#3b82f6', '#1e3a8a', '#6366f1', '#7c3aed', '#c026d3', '#ec4899', '#f9a8d4', '#7c2d12', '#a16207', '#d6b48a', '#3a2a1c', '#2b3245'];
+  // [judul tab, [kunci pilihan | [kunci warna, palet], ...]]
+  const AVTABS = [
+    ['Dasar', [['Jenis kelamin', 'gender'], ['Kepala', 'head'], ['Warna kulit', 'skin', SKINS]]],
+    ['Rambut', [['Model rambut', 'hair'], ['Warna rambut', 'hairC', COLORS]]],
+    ['Wajah', [['Mata', 'eyes'], ['Mulut', 'mouth'], ['Hiasan wajah', 'face']]],
+    ['Atasan', [['Model atasan', 'outfit'], ['Warna atasan', 'top', COLORS], ['Motif', 'motif'], ['Warna motif', 'motifC', COLORS]]],
+    ['Bawahan', [['Celana / rok', 'pants'], ['Warna bawahan', 'bottom', COLORS], ['Sepatu', 'shoes'], ['Warna sepatu', 'shoeC', COLORS]]],
+    ['Kepala+', [['Topi', 'hatS'], ['Warna topi', 'hatC', COLORS], ['Kacamata', 'glassS'], ['Warna kacamata', 'glassC', COLORS]]],
+    ['Aksesoris', [['Aksesoris', 'acc'], ['Warna aksesoris', 'accC', COLORS], ['Punggung', 'back'], ['Warna punggung', 'backC', COLORS]]],
+  ];
+  let avTab = 0;
+  // pratinjau dibuat satu per frame agar membuka tab tidak membuat game tersendat
+  let pvList = [], pvQueue = [], pvBusy = false, pvT = 0;
+  const pvStep = () => {
+    const job = pvQueue.shift(); pvBusy = !!job;
+    if (!job) return;
+    const [img, cfg, key] = job;
+    if (img.isConnected) img.src = DDRoom.avatarIcon(cfg(), key);
+    requestAnimationFrame(pvStep);
+  };
+  const pvRefresh = () => { pvQueue = pvList.slice(); if (!pvBusy) { pvBusy = true; requestAnimationFrame(pvStep); } };
+  const withChoice = (k, v) => {
+    const c = { ...av, [k]: v };
+    if (k === 'gender' && !window.DDAvatar.options('hair', v).some(([id]) => id === c.hair)) c.hair = v === 'wanita' ? 'panjang' : 'pendek';
+    return c;
+  };
   function playerBox() {
     if (!window.DDRoom || !DDRoom.player) return h('div');
-    av = av || { ...DDRoom.playerDefault };
-    const set = (k, v) => { av[k] = v; DDRoom.player(av); avSave(); };
-    const seg = (label, key, opts, after) => {
-      const row = h('div', { class: 'dc-row' }, h('span', { class: 'muted' }, label));
-      const btns = opts.map(([v, t]) => h('button', { class: av[key] === v ? 'on' : '', onclick: () => { set(key, v); if (after) after(); else btns.forEach((b, i) => b.classList.toggle('on', opts[i][0] === v)); } }, t));
-      row.append(...btns); return row;
+    av = av || DDRoom.playerCfg;
+    const set = (k, v) => {
+      DDRoom.player(withChoice(k, v)); av = DDRoom.playerCfg; avSave();
+      clearTimeout(pvT); pvT = setTimeout(pvRefresh, 200);
     };
-    const col = (label, key) => h('label', { class: 'dc-color' }, label, h('input', { type: 'color', value: av[key], oninput: (e) => set(key, e.target.value) }));
-    const chk = (label, key) => h('label', { class: 'dc-color' }, h('input', { type: 'checkbox', checked: !!av[key], onchange: (e) => set(key, e.target.checked) }), label);
+    const pick = (label, key, palette) => {
+      if (palette) {
+        const input = h('input', { type: 'color', value: av[key], oninput: () => { set(key, input.value); mark(); } });
+        const sw = palette.map((c) => h('button', { class: 'av-sw', title: c, style: { background: c }, onclick: () => { set(key, c); input.value = c; mark(); } }));
+        const mark = () => sw.forEach((b, i) => b.classList.toggle('sel', palette[i] === av[key]));
+        mark();
+        return [h('div', { class: 'av-t' }, label), h('div', { class: 'av-row' }, ...sw, input)];
+      }
+      const opts = key === 'gender' ? [['pria', 'Pria'], ['wanita', 'Wanita']] : window.DDAvatar.options(key, av.gender);
+      const btns = opts.map(([v, t]) => {
+        const img = h('img', { class: 'av-pv', alt: '' });
+        pvList.push([img, () => withChoice(key, v), key]);
+        return h('button', { class: 'av-opt' + (av[key] === v ? ' on' : ''), onclick: () => { set(key, v); btns.forEach((b, i) => b.classList.toggle('on', opts[i][0] === v)); } }, img, h('span', {}, t));
+      });
+      return [h('div', { class: 'av-t' }, label + ' (' + opts.length + ')'), h('div', { class: 'av-row' }, ...btns)];
+    };
     const root = h('div', { class: 'dc-avatar' });
     const fill = () => {
-      const hairs = DDRoom.hairs(av.gender);
-      if (!hairs.some((x) => x[0] === av.hair)) { av.hair = hairs[0][0]; DDRoom.player(av); avSave(); }
-      root.replaceChildren(h('h4', {}, 'Karakter (terlihat di cermin)'),
-        seg('Jenis kelamin', 'gender', [['pria', 'Pria'], ['wanita', 'Wanita']], fill),
-        seg('Kepala', 'head', [['bulat', 'Bulat'], ['kotak', 'Kotak']]),
-        seg('Rambut', 'hair', hairs),
-        h('div', { class: 'dc-row' }, col('Kulit', 'skin'), col('Rambut', 'hairC'), col('Atasan', 'top'), col('Bawahan', 'bottom')),
-        h('div', { class: 'dc-row' }, chk('Kacamata', 'glasses'), chk('Topi', 'hat'), chk('Rok', 'skirt')));
+      const tabs = AVTABS.map(([name], i) => h('button', { class: i === avTab ? 'on' : '', onclick: () => { avTab = i; fill(); } }, name));
+      pvList = [];
+      root.replaceChildren(h('div', { class: 'av-row av-tabs' }, ...tabs), ...AVTABS[avTab][1].flatMap((a) => pick(...a)));
+      pvRefresh();
     };
     fill();
     return root;
@@ -129,8 +174,8 @@
 
   function draw() {
     el.textContent = '';
-    if (window.DDRoom && DDRoom.edit) el.append(h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.edit.start() }, '🛠️ Edit tata letak ruangan'), h('span', { class: 'muted' }, 'Pindah/putar objek, tambah meja, kursi, sofa, rak, karpet')));
-    if (window.DDRoom && DDRoom.playerEdit) el.append(h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.playerEdit.start() }, '👤 Edit pemain'), h('span', { class: 'muted' }, 'Ubah tampilan karakter dengan pratinjau langsung')));
+    if (window.DDRoom && DDRoom.edit) el.append(h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.edit.start() }, ...DDIcon.label('wrench', 'Edit tata letak ruangan')), h('span', { class: 'muted' }, 'Pindah/putar objek, tambah meja, kursi, sofa, rak, karpet')), h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.house.open() }, ...DDIcon.label('house', 'Atur rumah')), h('span', { class: 'muted' }, 'Tambah ruangan, atap, dinding luar, jendela & pintu')));
+    if (window.DDRoom && DDRoom.playerEdit) el.append(h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.playerEdit.start() }, ...DDIcon.label('user', 'Edit pemain')), h('span', { class: 'muted' }, 'Ubah tampilan karakter dengan pratinjau langsung')));
     const sign = h('input', { type: 'text', maxlength: 28, placeholder: 'My Dev Desk', value: signText, oninput: () => { signText = sign.value; applySign(signText); clearTimeout(signT); signT = setTimeout(() => store && store.set({ [SKEY]: signText }), 300); } });
     el.append(h('div', { class: 'dc-row' }, h('label', { class: 'dc-color' }, 'Teks neon di dinding', sign)));
     if (window.DDRoom && DDRoom.height) {
@@ -151,15 +196,15 @@
 
     const file = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' }, onchange: () => pick(file.files[0]) });
     const color = h('input', { type: 'color', value: cfg && cfg.type === 'color' ? cfg.color : '#363d5a', oninput: () => set({ type: 'color', color: color.value }, true) });
-    el.append(h('div', { class: 'dc-row' }, h('button', { onclick: () => file.click() }, '🖼️ Upload gambar'), h('label', { class: 'dc-color' }, 'Warna polos', color), file));
+    el.append(h('div', { class: 'dc-row' }, h('button', { onclick: () => file.click() }, ...DDIcon.label('image', 'Upload gambar')), h('label', { class: 'dc-color' }, 'Warna polos', color), file));
     if (cfg && cfg.type === 'image') {
       const rep = h('input', { type: 'range', min: 1, max: 10, step: 1, value: cfg.repeat || 4, disabled: cfg.mode !== 'tile', oninput: () => { cfg.repeat = +rep.value; set(cfg, true); } });
       el.append(h('div', { class: 'dc-row' },
         h('button', { class: cfg.mode !== 'tile' ? 'on' : '', onclick: () => { cfg.mode = 'cover'; set(cfg); } }, 'Penuhi dinding'),
         h('button', { class: cfg.mode === 'tile' ? 'on' : '', onclick: () => { cfg.mode = 'tile'; set(cfg); } }, 'Ubin berulang'), cfg.mode === 'tile' ? h('label', { class: 'dc-color' }, 'Jumlah', rep) : ''));
     }
-    el.append(h('p', { class: 'muted dc-note' }, 'Perubahan langsung terlihat di ruangan dan tersimpan otomatis. Lantai sebagian tertutup karpet.'));
-    el.append(photoBox); drawPhotos();
+    el.append(h('p', { class: 'muted dc-note' }, 'Perubahan langsung terlihat di ruangan dan tersimpan otomatis. Lantai sebagian tertutup karpet. Foto di dinding diatur lewat mode Edit ruangan (tombol Foto di dinding).'));
+    drawPhotos();
   }
 
   /* ---------- foto & pigura ---------- */
@@ -170,14 +215,33 @@
     clearTimeout(ptT);
     ptT = setTimeout(() => store && Promise.resolve(store.set({ [PKEY]: photos })).catch(() => App.toast('Penyimpanan penuh, foto tidak tersimpan')), 300);
   };
-  const photoSync = () => { if (window.DDRoom && DDRoom.photos) DDRoom.photos.sync(photos); };
+  const photoSync = () => { if (window.DDRoom && DDRoom.photos) DDRoom.photos.sync(remote ? remote.photos : photos); };
+
+  // hanya gambar data URL: kiriman host tidak boleh membuat tamu memuat alamat luar
+  const isImg = (s) => typeof s === 'string' && s.startsWith('data:image/');
+  window.DDDecor = {
+    data: () => ({ room, photos, h: window.DDRoom ? DDRoom.roomHeight : roomH, sign: signText }),
+    apply(v) {
+      remote = remote || { room: { ...room }, photos: [] };
+      if (typeof v.sign === 'string') applySign(v.sign);
+      if (v.room) remote.room = Object.fromEntries(Object.entries(v.room).filter(([, c]) => c && (c.type !== 'image' || isImg(c.image))));
+      if (Array.isArray(v.photos)) remote.photos = v.photos.filter((p) => p && isImg(p.img)).slice(0, MAXP);
+      if (typeof v.h === 'number') DDRoom.height(v.h);
+      photoSync(); applyAll();
+    },
+    restore() {
+      if (!remote) return;
+      remote = null;
+      DDRoom.height(roomH); applySign(signText); photoSync(); applyAll();
+    },
+  };
   const photoBox = h('div', { class: 'dc-photos' });
 
   function drawPhotos() {
     photoBox.textContent = '';
     const file = h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' }, onchange: () => { importPhotos([...file.files]); file.value = ''; } });
     photoBox.append(h('h4', {}, 'Foto di dinding'),
-      h('div', { class: 'dc-row' }, h('button', { onclick: () => file.click() }, '📷 Impor foto'), file, h('span', { class: 'muted' }, photos.length + '/' + MAXP)));
+      h('div', { class: 'dc-row' }, h('button', { onclick: () => file.click() }, ...DDIcon.label('camera', 'Impor foto')), file, h('span', { class: 'muted' }, photos.length + '/' + MAXP)));
     if (placing) photoBox.append(h('p', { class: 'dc-note' }, 'Gerakkan mouse ke dinding lalu klik untuk memasang. Esc untuk batal.'));
     if (photos.length) {
       const strip = h('div', { class: 'dc-strip' });
@@ -192,7 +256,7 @@
         h('div', { class: 'dc-row' }, ...FRAMES.map(([id, label]) => h('button', { class: (p.frame || 'hitam') === id ? 'on' : '', onclick: () => { p.frame = id; photoSync(); photoSave(); drawPhotos(); } }, label))),
         h('div', { class: 'dc-row' },
           h('button', { onclick: () => startPlace(p) }, 'Pindahkan'),
-          h('button', { onclick: () => { photos = photos.filter((x) => x.id !== p.id); psel = null; photoSync(); DDRoom.photos.select(null); photoSave(); drawPhotos(); } }, '🗑️ Hapus')),
+          h('button', { onclick: () => { photos = photos.filter((x) => x.id !== p.id); psel = null; photoSync(); DDRoom.photos.select(null); photoSave(); drawPhotos(); } }, ...DDIcon.label('trash', 'Hapus'))),
         h('p', { class: 'muted dc-note' }, 'Kamu juga bisa menyeret bingkai langsung di dinding.'));
     }
   }
@@ -270,17 +334,18 @@
   mount();
 
   const boot = async () => {
+    DDRoom.edit.mountPhotos(photoBox);
+    DDRoom.photos.onPick((id) => { psel = id; drawPhotos(); });
+    DDRoom.photos.onMove((id, s) => { const p = photos.find((x) => x.id === id); if (p) { Object.assign(p, { wall: s.wall, u: s.u, y: s.y }); photoSave(); } });
     if (!store) return;
     const r = await store.get(KEY);
     Object.assign(room, r[KEY] || {});
     const hr0 = await store.get(HKEY); if (typeof hr0[HKEY] === 'number') { roomH = hr0[HKEY]; if (DDRoom.height) { DDRoom.height(roomH); roomH = DDRoom.roomHeight; } }
     applyAll();
-    const ar = await store.get(AKEY); if (ar[AKEY] && typeof ar[AKEY] === 'object' && DDRoom.player) { av = { ...DDRoom.playerDefault, ...ar[AKEY] }; DDRoom.player(av); }
+    const ar = await store.get(AKEY); if (ar[AKEY] && typeof ar[AKEY] === 'object' && DDRoom.player) { DDRoom.player(ar[AKEY]); av = DDRoom.playerCfg; }
     const sr = await store.get(SKEY); signText = typeof sr[SKEY] === 'string' ? sr[SKEY] : ''; applySign(signText);
     const pr = await store.get(PKEY);
     photos = Array.isArray(pr[PKEY]) ? pr[PKEY] : [];
-    DDRoom.photos.onPick((id) => { psel = id; drawPhotos(); });
-    DDRoom.photos.onMove((id, s) => { const p = photos.find((x) => x.id === id); if (p) { Object.assign(p, { wall: s.wall, u: s.u, y: s.y }); photoSave(); } });
     photoSync();
   };
   if (window.DDRoom) boot(); else addEventListener('dd:room', boot, { once: true });

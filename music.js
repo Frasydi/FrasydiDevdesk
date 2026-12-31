@@ -58,10 +58,11 @@
   const bar = h('div', { class: 'mu-bar' }, h('i', {})), time = h('div', { class: 'mu-time' });
   const list = h('div', { class: 'mu-l' });
   const fmt = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+  const playBtn = h('button', { onclick: () => M.cmd('toggle'), title: 'Putar / jeda' }, DDIcon('pause'));
   el.append(
     h('div', { class: 'mu-now' }, h('div', { class: 'mu-disc' }), h('div', {}, title, artist)),
     bar, time,
-    h('div', { class: 'mu-ctl' }, h('button', { onclick: () => M.cmd('prev'), title: 'Sebelumnya' }, '⏮'), h('button', { onclick: () => M.cmd('next'), title: 'Berikutnya' }, '⏭')),
+    h('div', { class: 'mu-ctl' }, h('button', { onclick: () => M.cmd('prev'), title: 'Sebelumnya' }, DDIcon('skip-back')), playBtn, h('button', { onclick: () => M.cmd('next'), title: 'Berikutnya' }, DDIcon('skip-forward'))),
     h('h4', {}, 'Lirik'), list);
 
   const ratio = (e) => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
@@ -86,6 +87,7 @@
     title.textContent = s.none ? 'Spotify tidak terdeteksi' : s.title;
     artist.textContent = s.none ? 'Buka aplikasi Spotify dan putar sebuah lagu.' : s.artist;
     el.classList.toggle('play', !!s.playing);
+    DDIcon.set(playBtn, s.playing ? 'pause' : 'play'); playBtn.disabled = !!s.none;
     const sig = (s.none ? '' : s.title + '|' + s.artist) + '|' + M.lyr.state + '|' + M.idx;
     if (sig === drawn) return; drawn = sig;
     list.textContent = '';

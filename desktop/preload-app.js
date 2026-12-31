@@ -21,6 +21,11 @@ window.dd = {
   },
   apps: { list: inv('apps:list'), icon: inv('apps:icon'), launch: inv('apps:launch'), pick: inv('apps:pick') },
   media: { state: inv('media:state'), cmd: inv('media:cmd'), lyrics: inv('media:lyrics') },
+  capture: inv('win:capture'),
+  tvSource: inv('tv:sourceId'),
+  screenSources: inv('screen:sources'),
+  log: (line) => ipcRenderer.send('dd:log', line),
+  onBackground: sub('win:background'),
   voice: { room: (on) => ipcRenderer.send('voice:room', !!on) },
   browser: {
     setActive: (id) => ipcRenderer.send('br:active', id),

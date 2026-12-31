@@ -39,6 +39,7 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
       }
       'next' { $r = Await ($s.TrySkipNextAsync()) ([bool]); Out-Line $(if ($r) { 'ok' } else { 'fail' }) }
       'prev' { $r = Await ($s.TrySkipPreviousAsync()) ([bool]); Out-Line $(if ($r) { 'ok' } else { 'fail' }) }
+      'toggle' { $r = Await ($s.TryTogglePlayPauseAsync()) ([bool]); Out-Line $(if ($r) { 'ok' } else { 'fail' }) }
       default { Out-Line 'fail' }
     }
   } catch { Out-Line '{"none":true}' }

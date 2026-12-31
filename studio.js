@@ -12,7 +12,7 @@
   const treeEl = h('div', { class: 'st-tree' });
   const tabsEl = h('div', { class: 'st-tabs' });
   const edHost = h('div', { class: 'st-ed' });
-  const empty = h('div', { class: 'st-empty' }, h('div', {}, '⌨️'), h('p', {}, 'Buka folder proyek, lalu pilih file untuk diedit.'));
+  const empty = h('div', { class: 'st-empty' }, h('div', {}, DDIcon('code')), h('p', {}, 'Buka folder proyek, lalu pilih file untuk diedit.'));
   const termHost = h('div', { class: 'st-term' });
   const side = h('div', { class: 'st-side' });
   const nameOf = (p) => p.split(/[\\/]/).pop();
@@ -25,8 +25,8 @@
     try { ents = await dd.fs.readDir(dir); } catch (e) { host.append(h('div', { class: 'st-err' }, 'Gagal membaca folder')); return; }
     for (const en of ents) {
       const row = h('div', { class: 'st-row' + (en.path === active ? ' on' : ''), style: { paddingLeft: 8 + depth * 14 + 'px' }, title: en.path },
-        h('span', { class: 'st-ic' }, en.dir ? (open.has(en.path) ? '▾' : '▸') : '·'), h('span', { class: 'st-nm' }, en.name),
-        h('button', { class: 'st-x', title: 'Hapus (ke Recycle Bin)', onclick: async (ev) => { ev.stopPropagation(); if (!confirm('Hapus ' + en.name + '?')) return; await dd.fs.remove(en.path); closeFile(en.path, true); refresh(); } }, '✕'));
+        h('span', { class: 'st-ic' }, en.dir ? DDIcon(open.has(en.path) ? 'chevron-down' : 'chevron-right') : '·'), h('span', { class: 'st-nm' }, en.name),
+        h('button', { class: 'st-x', title: 'Hapus (ke Recycle Bin)', onclick: async (ev) => { ev.stopPropagation(); if (!confirm('Hapus ' + en.name + '?')) return; await dd.fs.remove(en.path); closeFile(en.path, true); refresh(); } }, DDIcon('x')));
       host.append(row);
       if (en.dir) {
         const kids = h('div', {}); host.append(kids);
@@ -91,8 +91,8 @@
     tabsEl.textContent = '';
     for (const [p, m] of models) {
       tabsEl.append(h('div', { class: 'st-tab' + (p === active ? ' on' : ''), title: p, onclick: () => show(p) },
-        h('span', {}, (m.dirty ? '● ' : '') + nameOf(p)),
-        h('button', { onclick: (ev) => { ev.stopPropagation(); closeFile(p); } }, '✕')));
+        h('span', {}, m.dirty ? DDIcon('dot') : null, nameOf(p)),
+        h('button', { onclick: (ev) => { ev.stopPropagation(); closeFile(p); } }, DDIcon('x'))));
     }
     empty.style.display = models.size ? 'none' : 'flex';
     edHost.style.visibility = models.size ? 'visible' : 'hidden';
@@ -153,13 +153,13 @@
   /* ---------- layout ---------- */
   const folderLbl = h('span', { class: 'st-folder' }, 'Belum ada folder');
   side.append(
-    h('div', { class: 'st-bar' }, h('button', { onclick: async () => { const d = await dd.fs.openFolder(); if (d) setRoot(d); } }, '📂 Buka folder'), folderLbl),
-    h('div', { class: 'st-bar' }, h('button', { onclick: () => inlineNew(false) }, '+ File'), h('button', { onclick: () => inlineNew(true) }, '+ Folder'), h('button', { onclick: refresh }, '⟳')),
+    h('div', { class: 'st-bar' }, h('button', { onclick: async () => { const d = await dd.fs.openFolder(); if (d) setRoot(d); } }, ...DDIcon.label('folder-open', 'Buka folder')), folderLbl),
+    h('div', { class: 'st-bar' }, h('button', { onclick: () => inlineNew(false) }, '+ File'), h('button', { onclick: () => inlineNew(true) }, '+ Folder'), h('button', { title: 'Muat ulang', onclick: refresh }, DDIcon('refresh'))),
     treeEl);
   const main = h('div', { class: 'st-main' },
     tabsEl,
     h('div', { class: 'st-edwrap' }, edHost, empty),
-    h('div', { class: 'st-tbar' }, h('span', {}, '▶ Terminal'), h('button', { onclick: newTerm }, 'Terminal baru')),
+    h('div', { class: 'st-tbar' }, h('span', {}, ...DDIcon.label('terminal', 'Terminal')), h('button', { onclick: newTerm }, 'Terminal baru')),
     termHost);
   el.append(side, main);
   el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });

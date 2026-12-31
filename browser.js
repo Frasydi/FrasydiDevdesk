@@ -11,13 +11,13 @@
   const strip = h('div', { class: 'br-tabs' });
   const addr = h('input', { class: 'br-addr', placeholder: 'Ketik URL atau cari…', spellcheck: 'false' });
   const stage = h('div', { class: 'br-stage' });
-  const empty = h('div', { class: 'br-empty' }, h('div', { class: 'big' }, '🌐'), h('div', {}, 'Ketik alamat web di atas lalu Enter'), h('div', { class: 'muted' }, 'Setiap tab otomatis terpantau oleh semua alat di ruangan · F12 membuka DevTools'));
+  const empty = h('div', { class: 'br-empty' }, h('div', { class: 'big' }, DDIcon('globe')), h('div', {}, 'Ketik alamat web di atas lalu Enter'), h('div', { class: 'muted' }, 'Setiap tab otomatis terpantau oleh semua alat di ruangan · F12 membuka DevTools'));
   const btn = (t, title, fn) => h('button', { class: 'br-b', title, onclick: fn }, t);
-  const back = btn('◀', 'Kembali', () => cur()?.wv.canGoBack() && cur().wv.goBack());
-  const fwd = btn('▶', 'Maju', () => cur()?.wv.canGoForward() && cur().wv.goForward());
-  const rel = btn('⟳', 'Muat ulang', () => cur()?.wv.reload());
-  const hard = btn('⟳!', 'Muat ulang tanpa cache (Ctrl+Shift+R)', () => cur()?.wv.reloadIgnoringCache());
-  const devtools = btn('🛠', 'DevTools (F12)', () => { const c = cur(); if (!c) return; if (c.wv.isDevToolsOpened()) c.wv.closeDevTools(); else c.wv.openDevTools(); });
+  const back = btn(DDIcon('chevron-left'), 'Kembali', () => cur()?.wv.canGoBack() && cur().wv.goBack());
+  const fwd = btn(DDIcon('chevron-right'), 'Maju', () => cur()?.wv.canGoForward() && cur().wv.goForward());
+  const rel = btn(DDIcon('rotate-cw'), 'Muat ulang', () => cur()?.wv.reload());
+  const hard = btn(DDIcon('refresh'), 'Muat ulang tanpa cache (Ctrl+Shift+R)', () => cur()?.wv.reloadIgnoringCache());
+  const devtools = btn(DDIcon('wrench'), 'DevTools (F12)', () => { const c = cur(); if (!c) return; if (c.wv.isDevToolsOpened()) c.wv.closeDevTools(); else c.wv.openDevTools(); });
   const zoomB = btn('100%', 'Zoom (klik untuk reset)', () => setZoom(0));
   const zoomOut = btn('−', 'Perkecil', () => setZoom((cur()?.zoom || 0) - 0.5));
   const zoomIn = btn('+', 'Perbesar', () => setZoom((cur()?.zoom || 0) + 0.5));
@@ -41,10 +41,10 @@
       att.disabled = true; err = '';
       try { const r = await App.msg({ t: App.attached ? 'detach' : 'attach', tabId: t.id }); if (r && r.error) err = r.error; } catch (e) { err = e.message || String(e); }
       await refresh(); att.disabled = false;
-      if (err) { stat.textContent = '⚠ ' + err; stat.classList.remove('on'); }
+      if (err) { DDIcon.set(stat, 'warning', err); stat.classList.remove('on'); }
     } }, 'Attach');
-    const refresh = async () => { if (err && att.disabled === false) { /* biarkan pesan galat terbaca sampai polling berikutnya */ } const s = await App.msg({ t: 'status', tabId: t.id }); if (!s || s.error) { if (s && s.error) stat.textContent = '⚠ ' + s.error; return; } App.attached = s.attached; stat.textContent = (s.attached ? '● debugger on · ' : '○ debugger off · ') + s.count + ' request'; stat.classList.toggle('on', !!s.attached); att.textContent = s.attached ? 'Detach' : 'Attach'; };
-    viewHead.replaceChildren(btn('← Alat', 'Kembali ke daftar alat', () => { closeToolView(); toolsB.click(); }), h('b', { class: 'br-vt' }, v.title), h('span', { class: 'br-vu' }, t.title || t.url || ''), att,
+    const refresh = async () => { if (err && att.disabled === false) { /* biarkan pesan galat terbaca sampai polling berikutnya */ } const s = await App.msg({ t: 'status', tabId: t.id }); if (!s || s.error) { if (s && s.error) DDIcon.set(stat, 'warning', s.error); return; } App.attached = s.attached; DDIcon.set(stat, s.attached ? 'dot' : 'ring', (s.attached ? 'debugger on · ' : 'debugger off · ') + s.count + ' request'); stat.classList.toggle('on', !!s.attached); att.textContent = s.attached ? 'Detach' : 'Attach'; };
+    viewHead.replaceChildren(btn(DDIcon.label('arrow-left', 'Alat'), 'Kembali ke daftar alat', () => { closeToolView(); toolsB.click(); }), h('b', { class: 'br-vt' }, v.title), h('span', { class: 'br-vu' }, t.title || t.url || ''), att,
       btn('Reload tab', 'Reload tab target agar request awal ikut tertangkap', () => t.wv.reload()), stat);
     clearInterval(statT); statT = setInterval(refresh, 2000); refresh();
     viewBody.textContent = '';
@@ -52,7 +52,7 @@
     viewBody.append(h('h2', {}, v.title), body);
     try { await v.fn(body, App); } catch (e) { body.append(h('div', { class: 'bad-box' }, 'Error: ' + e.message)); console.error(e); }
   }
-  const toolsB = btn('🧰 Alat', 'Alat ekstensi (API Watcher, Network, Replay, dll) untuk tab ini', () => {
+  const toolsB = btn(DDIcon.label('toolbox', 'Alat'), 'Alat ekstensi (API Watcher, Network, Replay, dll) untuk tab ini', () => {
     if (stage.classList.contains('tv')) { closeToolView(); return; }
     const on = !stage.classList.contains('tools');
     if (on) {
@@ -67,7 +67,7 @@
   const histView = h('div', { class: 'br-hist' });
   const fmt = (t) => new Date(t).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const go = (u) => { stage.classList.remove('hist'); histB.classList.remove('on'); const c = cur(); if (c) c.wv.loadURL(u).catch(() => {}); else newTab(u, true); };
-  const histB = btn('🕘', 'Riwayat pencarian & URL', () => {
+  const histB = btn(DDIcon('history'), 'Riwayat pencarian & URL', () => {
     const on = !stage.classList.contains('hist');
     if (on) {
       if (stage.classList.contains('tv')) closeToolView();
@@ -78,14 +78,14 @@
         box.append(h('div', { class: 'br-hh' }, h('b', {}, title), h('button', { class: 'br-b', onclick: () => { localStorage.removeItem(key); refreshList(); box.querySelectorAll('.br-hi').forEach((n) => n.remove()); } }, 'Hapus semua')));
         if (!items.length) box.append(h('div', { class: 'muted' }, 'Belum ada.'));
         items.forEach((x) => box.append(h('div', { class: 'br-hi', onclick: () => onPick(x.v) }, h('span', { class: 'br-hv' }, label(x)), h('span', { class: 'br-ht' }, fmt(x.t)),
-          h('b', { title: 'Hapus', onclick: (e) => { e.stopPropagation(); localStorage.setItem(key, JSON.stringify(load(key).filter((y) => y.v !== x.v))); refreshList(); box.remove(); } }, '✕'))));
+          h('b', { title: 'Hapus', onclick: (e) => { e.stopPropagation(); localStorage.setItem(key, JSON.stringify(load(key).filter((y) => y.v !== x.v))); refreshList(); box.remove(); } }, DDIcon('x')))));
         return box;
       };
-      histView.append(sec('Pencarian', SK, (v) => go('https://www.google.com/search?q=' + encodeURIComponent(v)), (x) => '🔍 ' + x.v), sec('URL', HK, go, (x) => (x.title ? x.title + ' — ' : '') + x.v));
+      histView.append(sec('Pencarian', SK, (v) => go('https://www.google.com/search?q=' + encodeURIComponent(v)), (x) => [DDIcon('search'), ' ' + x.v]), sec('URL', HK, go, (x) => (x.title ? x.title + ' — ' : '') + x.v));
     }
     stage.classList.toggle('hist', on); histB.classList.toggle('on', on);
   });
-  el.append(strip, h('div', { class: 'br-bar' }, back, fwd, rel, hard, addr, list, zoomOut, zoomB, zoomIn, devtools, histB, toolsB, btn('＋', 'Tab baru', () => newTab('about:blank', true))), stage, empty);
+  el.append(strip, h('div', { class: 'br-bar' }, back, fwd, rel, hard, addr, list, zoomOut, zoomB, zoomIn, devtools, histB, toolsB, btn(DDIcon('plus'), 'Tab baru', () => newTab('about:blank', true))), stage, empty);
   addr.setAttribute('list', 'br-sugg');
   stage.append(toolsGrid, viewWrap, histView);
   // pindah antar alat dari dalam alat (App.go) tetap di panel Browser, bukan berpindah ke objek 3D
@@ -108,7 +108,7 @@
     strip.textContent = '';
     for (const t of tabs) {
       strip.append(h('div', { class: 'br-tab' + (t.id === active ? ' on' : ''), onclick: () => activate(t.id), title: t.url },
-        h('span', { class: 'tt' }, (t.title || t.url || 'Tab baru')), h('b', { onclick: (e) => { e.stopPropagation(); close(t.id); } }, '✕')));
+        h('span', { class: 'tt' }, (t.title || t.url || 'Tab baru')), h('b', { onclick: (e) => { e.stopPropagation(); close(t.id); } }, DDIcon('x'))));
     }
     empty.style.display = tabs.length ? 'none' : '';
     const c = cur();

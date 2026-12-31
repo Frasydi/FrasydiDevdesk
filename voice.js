@@ -26,7 +26,15 @@
   const peers = new Map(), heard = new Map();
   let targets = null;
   const allowed = (id) => targets === null || targets.includes(id);
-  const feed = (P) => { if (P.tr) P.tr.sender.replaceTrack(micTrack && allowed(P.id) ? micTrack : null).catch(() => {}); };
+  // mode kelas/kuliah: hanya id di `floor` yang boleh bicara (null = bebas)
+  let floor = null;
+  const canSpeak = (id) => floor === null || floor.includes(id);
+  const audible = (id) => heard.get(id) !== false && canSpeak(id);
+  const feed = (P) => { if (P.tr) P.tr.sender.replaceTrack(micTrack && allowed(P.id) && canSpeak(me) ? micTrack : null).catch(() => {}); };
+  function hear(P) {
+    if (P.gain) P.gain.gain.setTargetAtTime(audible(P.id) ? 1 : 0, ctx.currentTime, 0.03);
+    else if (P.el && !P.src) P.el.muted = !audible(P.id);
+  }
 
   const getCtx = () => {
     if (!ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; ctx = new AC(); }
@@ -37,11 +45,11 @@
 
   /* ---------- tombol mic ---------- */
   const label = el('span', {}, 'Mic mati');
-  const icon = el('b', {}, '🔇');
+  const icon = el('b', {}, DDIcon('mic-off'));
   const btn = el('div', { id: 'mp-mic', title: 'Klik atau tekan V untuk menyalakan/mematikan mic', onclick: () => toggleMic() }, icon, label, el('kbd', {}, 'V'));
   const setBtn = (state, text) => {
     btn.classList.toggle('live', state === 'live'); btn.classList.toggle('err', state === 'err');
-    icon.textContent = state === 'live' ? '🎤' : '🔇'; label.textContent = text;
+    DDIcon.set(icon, state === 'live' ? 'mic' : 'mic-off'); label.textContent = text;
   };
   const mount = () => document.body.append(btn);
   if (document.body) mount(); else addEventListener('DOMContentLoaded', mount);
@@ -83,7 +91,7 @@
     let s = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; s += v * v; }
     const level = Math.min(1, Math.sqrt(s / buf.length) * 4), now = performance.now();
     if (level > 0.08) holdUntil = now + 350;
-    const on = now < holdUntil;
+    const on = now < holdUntil && canSpeak(me);
     if (on !== speaking) { speaking = on; btn.classList.toggle('talk', on); sendWs({ t: 'speaking', on, level: Math.round(level * 100) / 100 }); }
   }, 100);
 
@@ -100,13 +108,13 @@
   const nm = (id) => { const x = M(); const p = x && x.players ? x.players.find((q) => q.id === id) : null; return p ? p.name : id; };
   function attach(P, stream) {
     const direct = /offscreen\.html$/.test(location.pathname);
-    if (direct) { P.el = new Audio(); P.el.srcObject = stream; P.el.play().catch(() => {}); return; }
+    if (direct) { P.el = new Audio(); P.el.srcObject = stream; P.el.muted = !audible(P.id); P.el.play().catch(() => {}); return; }
     const c = getCtx(); if (!c) return;
     // Chromium baru menjalankan audio WebRTC jika stream juga terpasang ke elemen media
     P.el = new Audio(); P.el.muted = true; P.el.srcObject = stream; P.el.play().catch(() => {});
     P.src = c.createMediaStreamSource(stream);
     P.panner = new PannerNode(c, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, rolloffFactor: 1.2, maxDistance: 12 });
-    P.gain = c.createGain(); P.gain.gain.value = heard.get(P.id) === false ? 0 : 1;
+    P.gain = c.createGain(); P.gain.gain.value = audible(P.id) ? 1 : 0;
     P.src.connect(P.gain); P.gain.connect(P.panner); P.panner.connect(c.destination);
     place();
   }
@@ -177,7 +185,7 @@
   }, true);
 
   /* ---------- target suara ---------- */
-  const tgtBtn = el('div', { id: 'mp-tgt', title: 'Atur siapa yang mendengar micmu (T)', onclick: () => togglePanel() }, el('b', {}, '🎯'), el('span', {}, 'Untuk: Semua'));
+  const tgtBtn = el('div', { id: 'mp-tgt', title: 'Atur siapa yang mendengar micmu (T)', onclick: () => togglePanel() }, el('b', {}, DDIcon('target')), el('span', {}, 'Untuk: Semua'));
   const panel = el('div', { id: 'mp-tp' });
   const roster = () => { const x = M(); return ((x && x.players) || []).filter((p) => p.id !== me); };
   const sendTalk = () => sendWs({ t: 'talk', to: targets });
@@ -193,11 +201,11 @@
     if (!panel.classList.contains('on')) return;
     panel.textContent = '';
     panel.append(el('div', { class: 'tp-h' }, 'Micmu didengar oleh', el('kbd', {}, 'T / Esc')),
-      el('button', { class: 'tp-row' + (targets ? '' : ' on'), onclick: () => setTargets(null) }, el('b', {}, '🌐'), 'Semua orang', el('i', {}, targets ? '' : '✓')));
+      el('button', { class: 'tp-row' + (targets ? '' : ' on'), onclick: () => setTargets(null) }, el('b', {}, DDIcon('globe')), 'Semua orang', el('i', {}, targets ? '' : DDIcon('check'))));
     if (!list.length) panel.append(el('div', { class: 'tp-e' }, 'Belum ada pemain lain di room'));
     list.forEach((p) => {
       const on = !!targets && targets.includes(p.id);
-      panel.append(el('button', { class: 'tp-row' + (on ? ' on' : ''), onclick: () => setTargets(on ? targets.filter((i) => i !== p.id) : [...(targets || []), p.id]) }, el('b', {}, '👤'), p.name || p.id, el('i', {}, on ? '✓' : '')));
+      panel.append(el('button', { class: 'tp-row' + (on ? ' on' : ''), onclick: () => setTargets(on ? targets.filter((i) => i !== p.id) : [...(targets || []), p.id]) }, el('b', {}, DDIcon('user')), p.name || p.id, el('i', {}, on ? DDIcon('check') : '')));
     });
     panel.append(el('div', { class: 'tp-e' }, 'Pilih satu atau lebih pemain untuk berbicara hanya dengan mereka (mis. A dan B). Tak ada yang dipilih = semua orang.'));
   }
@@ -218,7 +226,7 @@
   /* ---------- API untuk multi.js ---------- */
   window.DDVoice = {
     joined(iceServers, players, myId) {
-      closeAll(); heard.clear(); targets = null; ice = iceServers || []; me = myId;
+      closeAll(); heard.clear(); targets = null; floor = null; ice = iceServers || []; me = myId;
       btn.classList.add('on'); tgtBtn.classList.add('on'); renderPanel();
       if (typeof RTCPeerConnection === 'undefined') { setBtn('err', 'WebRTC tak didukung'); return; }
       getCtx();
@@ -229,9 +237,16 @@
     join() { if (targets) sendTalk(); renderPanel(); },
     talk(id, to) {
       const ok = to == null || !me || to.includes(me); heard.set(id, ok);
-      const P = peers.get(id); if (P && P.gain) P.gain.gain.setTargetAtTime(ok ? 1 : 0, ctx.currentTime, 0.03);
+      const P = peers.get(id); if (P) hear(P);
     },
-    reset() { closeAll(); heard.clear(); targets = null; btn.classList.remove('on'); tgtBtn.classList.remove('on'); panel.classList.remove('on'); if (micTrack) disableMic(); },
+    floor(list) {
+      floor = list;
+      peers.forEach((P) => { feed(P); hear(P); });
+      if (!canSpeak(me) && speaking) { speaking = false; btn.classList.remove('talk'); sendWs({ t: 'speaking', on: false, level: 0 }); }
+      btn.style.opacity = canSpeak(me) ? '' : '0.55';
+      btn.title = canSpeak(me) ? 'Klik atau tekan V untuk menyalakan/mematikan mic' : 'Di-mute: angkat tangan (H) dan tunggu izin host';
+    },
+    reset() { closeAll(); heard.clear(); targets = null; floor = null; btn.style.opacity = ''; btn.classList.remove('on'); tgtBtn.classList.remove('on'); panel.classList.remove('on'); if (micTrack) disableMic(); },
     get mic() { return !!micTrack; },
     get targets() { return targets; },
     setTargets,

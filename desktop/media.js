@@ -63,6 +63,11 @@ async function command(c) {
     if (process.platform === 'darwin') return (await run('osascript', ['-e', `tell application "Spotify" to set player position to ${Number(sk[1])}`])) !== null;
     return (await run('playerctl', ['-p', 'spotify', 'position', sk[1]])) !== null || (await run('playerctl', ['position', sk[1]])) !== null;
   }
+  if (c === 'toggle') {
+    if (process.platform === 'win32') return (await winSend(c)) === 'ok';
+    if (process.platform === 'darwin') return (await run('osascript', ['-e', 'tell application "Spotify" to playpause'])) !== null;
+    return (await run('playerctl', ['-p', 'spotify', 'play-pause'])) !== null || (await run('playerctl', ['play-pause'])) !== null;
+  }
   if (c !== 'next' && c !== 'prev') return false;
   if (process.platform === 'win32') return (await winSend(c)) === 'ok';
   if (process.platform === 'darwin') return (await run('osascript', ['-e', `tell application "Spotify" to ${c === 'next' ? 'next track' : 'previous track'}`])) !== null;

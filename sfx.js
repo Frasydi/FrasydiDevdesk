@@ -2,7 +2,7 @@
 const SFX = (() => {
   const KEY = 'ddsnd';
   const store = typeof chrome !== 'undefined' && chrome.storage ? chrome.storage.local : null;
-  let ctx = null, master = null, noiseBuf = null, hum = null, muted = false, wantAmbient = false;
+  let ctx = null, master = null, noiseBuf = null, hum = null, muted = false, wantAmbient = false, bg = false;
 
   function init() {
     if (ctx) return ctx;
@@ -15,7 +15,7 @@ const SFX = (() => {
     return ctx;
   }
   function tone(f, dur, { type = 'sine', vol = 0.15, to = 0, at = 0 } = {}) {
-    if (!ctx || muted) return;
+    if (!ctx || muted || bg) return;
     const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t);
     if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
@@ -23,7 +23,7 @@ const SFX = (() => {
     o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
   }
   function noise(dur, { type = 'lowpass', f = 400, to = 0, q = 0.7, vol = 0.2, at = 0 } = {}) {
-    if (!ctx || muted) return;
+    if (!ctx || muted || bg) return;
     const t = ctx.currentTime + at, s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
     s.buffer = noiseBuf; s.loop = true; fl.type = type; fl.Q.value = q; fl.frequency.setValueAtTime(f, t);
     if (to) fl.frequency.exponentialRampToValueAtTime(to, t + dur);
@@ -47,7 +47,9 @@ const SFX = (() => {
 
   const api = {
     get muted() { return muted; },
-    unlock() { if (!init()) return; if (ctx.state === 'suspended') ctx.resume(); syncAmbient(); },
+    unlock() { if (!init()) return; if (ctx.state === 'suspended' && !bg) ctx.resume(); syncAmbient(); },
+    // aplikasi di latar belakang: semua SFX (termasuk dengung ruangan) diam, preferensi mute user tidak diubah
+    background(on) { bg = on; if (ctx) (on ? ctx.suspend() : ctx.resume()).catch(() => {}); },
     ambient(on) { wantAmbient = on; syncAmbient(); },
     setMuted(m) {
       muted = m; if (master) master.gain.value = m ? 0 : 0.7; syncAmbient();
@@ -64,7 +66,13 @@ const SFX = (() => {
     lock() { tone(440, 0.08, { type: 'triangle', vol: 0.05 }); },
     bump() { noise(0.09, { f: 160, vol: 0.12 }); },
     meow() { tone(650, 0.14, { type: 'triangle', vol: 0.07, to: 1000 }); tone(1000, 0.3, { type: 'triangle', vol: 0.07, to: 520, at: 0.12 }); },
+    eat() { noise(0.05, { f: 2200, q: 2, vol: 0.08 }); noise(0.05, { f: 1800, q: 2, vol: 0.07, at: 0.09 }); },
+    drink() { tone(500, 0.05, { vol: 0.05, to: 800 }); tone(420, 0.05, { vol: 0.05, to: 700, at: 0.12 }); },
+    pour() { for (let i = 0; i < 8; i++) noise(0.05, { f: 2500, q: 1.5, vol: 0.07, at: i * 0.04 }); },
     purr() { for (let i = 0; i < 12; i++) noise(0.07, { f: 150, q: 1.2, vol: 0.1, at: i * 0.1 }); },
   };
+  // desktop: status dari proses utama (document.hidden tidak berubah karena backgroundThrottling mati); ekstensi: visibilitas tab
+  if (window.dd && window.dd.onBackground) window.dd.onBackground(api.background);
+  else document.addEventListener('visibilitychange', () => api.background(document.hidden));
   return api;
 })();

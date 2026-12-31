@@ -10,7 +10,7 @@
     if (!m) return null;
     try { return JSON.parse(decodeURIComponent(escape(atob(m[1].split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch { return null; }
   };
-  const copy = async (t, b) => { try { await navigator.clipboard.writeText(t); const o = b.textContent; b.textContent = 'Tersalin ✓'; setTimeout(() => (b.textContent = o), 1200); } catch { b.textContent = 'Gagal'; } };
+  const copy = async (t, b) => { try { await navigator.clipboard.writeText(t); const o = b.textContent; b.textContent = 'Tersalin'; setTimeout(() => (b.textContent = o), 1200); } catch { b.textContent = 'Gagal'; } };
 
   const secret = (v) => {
     let shown = false;

@@ -141,7 +141,6 @@ body.custom #panel .cust.pc.on{padding:0;gap:0;overflow:hidden}
 .pc-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-row{display:flex;gap:6px;flex-wrap:wrap}
 .pc-row input{flex:1;min-width:0;padding:7px 9px;border-radius:6px;background:#0a0d16;border:1px solid #2c3550;color:#fff}
-.pc-row input.pc-emoji{flex:none;width:52px;text-align:center}
 .pc-row button{padding:7px 12px;border-radius:6px;background:#161b2b;border:1px solid #2c3550;color:#e6e8ee;cursor:pointer}
 .pc-row button.on{background:var(--fx);color:#04060c;font-weight:700}
 #pcBack{margin-right:8px;padding:4px 10px;border-radius:6px;cursor:pointer}

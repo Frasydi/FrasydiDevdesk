@@ -1,0 +1,475 @@
+/* Luar rumah: siang/malam, kompleks perumahan, NPC latar, rumput yang bisa dipotong, batu yang bisa dipungut.
+   Semua memakai instancing / static batching dan tanpa lampu tambahan supaya tetap ringan. */
+(() => {
+  /* ---------- waktu ---------- */
+  // [jam, langit atas, cakrawala, pengali warna benda luar, kadar malam]
+  const KEYS = [
+    [0, 0x050718, 0x1c1f40, [0.34, 0.4, 0.66], 1],
+    [5, 0x0a0d28, 0x2a2850, [0.36, 0.42, 0.68], 1],
+    [6.5, 0x4b5fa0, 0xf6a66a, [1.05, 0.88, 0.82], 0.3],
+    [8, 0x4f97e0, 0xcfe8ff, [1.5, 1.5, 1.38], 0],
+    [16, 0x4f97e0, 0xcfe8ff, [1.5, 1.5, 1.38], 0],
+    [18, 0x4a4a90, 0xff8a55, [1.15, 0.84, 0.72], 0.35],
+    [19.5, 0x050718, 0x1c1f40, [0.34, 0.4, 0.66], 1],
+    [24, 0x050718, 0x1c1f40, [0.34, 0.4, 0.66], 1],
+  ];
+  const MODES = [['Otomatis', null], ['Pagi', 7.6], ['Siang', 12], ['Sore', 17.8], ['Malam', 21]];
+  const mix = (a, b, t) => a + (b - a) * t;
+  const mixHex = (a, b, t) => [16, 8, 0].reduce((n, s) => n | (Math.round(mix((a >> s) & 255, (b >> s) & 255, t)) << s), 0);
+
+  function dayState(hour) {
+    const h = ((hour % 24) + 24) % 24;
+    let i = 0;
+    while (i < KEYS.length - 2 && h >= KEYS[i + 1][0]) i++;
+    const a = KEYS[i], b = KEYS[i + 1], t = (h - a[0]) / (b[0] - a[0]);
+    return { top: mixHex(a[1], b[1], t), horizon: mixHex(a[2], b[2], t), tint: a[3].map((v, k) => mix(v, b[3][k], t)), night: mix(a[4], b[4], t) };
+  }
+
+  /* ---------- jalur NPC: keliling persegi { x, z0, z1 } ---------- */
+  const perimeter = (r) => 2 * (2 * r.x + (r.z1 - r.z0));
+  function rectPoint(r, s) {
+    const w = 2 * r.x, d = r.z1 - r.z0;
+    let u = ((s % perimeter(r)) + perimeter(r)) % perimeter(r);
+    if (u < w) return { x: -r.x + u, z: r.z0, dx: 1, dz: 0 };
+    u -= w; if (u < d) return { x: r.x, z: r.z0 + u, dx: 0, dz: 1 };
+    u -= d; if (u < w) return { x: r.x - u, z: r.z1, dx: -1, dz: 0 };
+    u -= w; return { x: -r.x, z: r.z1 - u, dx: 0, dz: -1 };
+  }
+
+  /* ---------- memilih rumput/batu yang dibidik (sinar vs bola) ---------- */
+  function pickItem(items, o, d, reach) {
+    let best = -1, bd = reach;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.hidden || it.gone > 0) continue;
+      const vx = it.x - o.x, vy = it.y - o.y, vz = it.z - o.z, t = vx * d.x + vy * d.y + vz * d.z;
+      if (t < 0 || t >= bd) continue;
+      if (vx * vx + vy * vy + vz * vz - t * t <= it.r * it.r) { best = i; bd = t; }
+    }
+    return best < 0 ? null : { i: best, d: bd };
+  }
+  const REGROW = 180, GROW = 60, RESPAWN = 240;
+  // tinggi rumput (0..1) menurut sisa waktu tumbuh
+  const grassHeight = (gone) => (gone <= 0 ? 1 : 0.16 + 0.84 * Math.max(0, Math.min(1, (GROW - gone) / GROW)));
+  function cutAround(items, i, radius) {
+    const c = items[i];
+    let n = 0;
+    for (const it of items) if (!it.hidden && it.gone <= 0 && Math.hypot(it.x - c.x, it.z - c.z) <= radius) { it.gone = REGROW + GROW; n++; }
+    return n;
+  }
+
+  const rng = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+  /* ---------- tata letak perumahan & kota ---------- */
+  const REACH = 45; // batas jalan pemain (lihat walkable di scene.js)
+  const FAR_ROAD = { x: 54.2, z0: -54.5, z1: 54.5 }, FAR_WALK = { x: 52.4, z0: -53, z1: 53 };
+  // [x, z, arah hadap] rumah tambahan; bagian depan menghadap halaman
+  function suburbHouses() {
+    const list = [];
+    // mengisi celah di antara rumah utama
+    for (const x of [-39.5, 39.5]) for (const z of [-39.5, 39.5]) list.push([x, z, z < 0 ? 0 : Math.PI]);
+    list.push([-12, -40, 0], [12, -40, 0], [-11, 40.5, Math.PI], [14.5, 40.5, Math.PI]);
+    list.push([-39.5, -11.5, Math.PI / 2], [-39.5, 11.5, Math.PI / 2], [39.5, -12.5, -Math.PI / 2], [39.5, 9, -Math.PI / 2]);
+    // deretan jauh di depan & belakang
+    for (const z of [50, 59, 68]) for (let x = -45; x <= 45; x += 9) list.push([x, -z, 0], [x, z, Math.PI]);
+    // satu deret di kiri & kanan, sebelum batas kota
+    for (let z = -36; z <= 36; z += 9) list.push([-49, z, Math.PI / 2], [49, z, -Math.PI / 2]);
+    return list;
+  }
+  // gedung pencakar langit di sisi kiri & kanan; layer 1 = deret belakang (lebih tinggi dan berkabut)
+  function skyline(rand) {
+    const list = [];
+    for (const side of [-1, 1]) {
+      for (const [layer, x, step, low, high] of [[0, 62, 8, 12, 28], [0, 71, 9, 16, 36], [1, 83, 9.5, 24, 52]]) {
+        for (let z = -72 + (x % 5); z <= 72; z += step) {
+          const w = 4 + rand() * 2.5, d = step * (0.55 + rand() * 0.3), h = low + rand() * (high - low);
+          list.push({ side, layer, x: side * (x + rand() * 2), z, w, d, h, c: (rand() * 6) | 0, top: rand(), u: (rand() * 8) | 0, v: (rand() * 8) | 0 });
+        }
+      }
+    }
+    return list;
+  }
+
+  /* ---------- pembuatan dunia luar ----------
+     opts: { scene, sky, mat, canvasTex, bake, solids, discs, extra: [material/objek luar], free(x,z), FX, FZ, GX } */
+  function create(T, opts) {
+    const { scene, sky, mat, canvasTex, bake, solids, discs, free, FX, FZ, GX } = opts;
+    const rand = rng(20240), root = new T.Group(); scene.add(root);
+    const still = new T.Group(); root.add(still);
+    const box = (w, h, d, m, x, y, z, par) => { const o = new T.Mesh(new T.BoxGeometry(w, h, d), m); o.position.set(x, y, z); (par || still).add(o); return o; };
+    const dummy = new T.Object3D(), color = new T.Color();
+    const instanced = (geo, m, n) => { const o = new T.InstancedMesh(geo, m, n); o.frustumCulled = false; root.add(o); return o; };
+    const put = (m, i, x, y, z, ry, sx, sy, sz) => { dummy.position.set(x, y, z); dummy.rotation.set(0, ry, 0); dummy.scale.set(sx, sy, sz); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); };
+
+    /* ----- jalan & trotoar ----- */
+    const road = mat(0x3a3d46, { roughness: 1 }), walk = mat(0x9c988e, { roughness: 1 }), stripe = mat(0xe8e4c8, { roughness: 1 });
+    const ring = (rect, width, m, y) => {
+      const zc = (rect.z0 + rect.z1) / 2, len = rect.z1 - rect.z0;
+      for (const z of [rect.z0, rect.z1]) box(2 * rect.x + width, 0.02, width, m, 0, y, z);
+      for (const s of [-1, 1]) box(width, 0.02, len - width, m, s * rect.x, y, zc);
+    };
+    const LANE = { x: 30.5, z0: -30.5, z1: 31.5 };
+    const WALKS = [{ x: 27.5, z0: -27.5, z1: 28.5 }, { x: 33.5, z0: -33.5, z1: 34.5 }];
+    ring(LANE, 4.4, road, -0.025);
+    WALKS.forEach((w) => ring(w, 1.4, walk, -0.012));
+    for (let s = 0; s < perimeter(LANE); s += 3.4) { const q = rectPoint(LANE, s); box(q.dx ? 1.4 : 0.12, 0.02, q.dx ? 0.12 : 1.4, stripe, q.x, -0.012, q.z); }
+
+    /* ----- rumah tetangga ----- */
+    const glass = mat(0x7fa8c8, { roughness: 0.3, emissive: 0xffc870, emissiveIntensity: 0 }); glass.userData.dyn = true;
+    const trim = mat(0xf1f5f9), door = mat(0x5a3a28);
+    const WALLC = [0xd9a066, 0x8fb4c9, 0xc98f9e, 0xb8c98f, 0xe0d5b0, 0xa99bd0], ROOFC = [0x8a3b2e, 0x33475f, 0x4f6b45, 0x6b4c33];
+    const HOUSES = [
+      [-24, -39.5, 0], [0, -39.5, 0], [24, -39.5, 0],
+      [-25, 40.5, Math.PI], [4, 40.5, Math.PI], [25, 40.5, Math.PI],
+      [-39.5, -23, Math.PI / 2], [-39.5, 0, Math.PI / 2], [-39.5, 23, Math.PI / 2],
+      [39.5, -22, -Math.PI / 2], [39.5, -3, -Math.PI / 2], [39.5, 20, -Math.PI / 2],
+    ];
+    const roofShape = new T.Shape(); roofShape.moveTo(-3.9, 0); roofShape.lineTo(3.9, 0); roofShape.lineTo(0, 1.9); roofShape.closePath();
+    HOUSES.forEach(([x, z, ry], i) => {
+      const h = new T.Group(); h.position.set(x, 0, z); h.rotation.y = ry; still.add(h);
+      const tall = i % 3 === 1 ? 4.6 : 3, wall = mat(WALLC[i % WALLC.length], { roughness: 0.9 });
+      box(7, tall, 5.2, wall, 0, tall / 2, 0, h);
+      const roof = new T.Mesh(new T.ExtrudeGeometry(roofShape, { depth: 5.8, bevelEnabled: false }), mat(ROOFC[i % ROOFC.length], { roughness: 0.8, flatShading: true }));
+      roof.position.set(0, tall, -2.9); h.add(roof);
+      box(1.1, 2.1, 0.06, door, 0, 1.05, 2.62, h);
+      for (const wx of [-2.2, 2.2]) for (const wy of tall > 4 ? [1.5, 3.4] : [1.5]) {
+        box(1.55, 1.15, 0.05, trim, wx, wy, 2.61, h); box(1.35, 0.95, 0.05, glass, wx, wy, 2.64, h);
+      }
+      box(0.5, 1, 0.5, door, 2.2, tall + 1.3, -1, h);
+      const turned = Math.abs(Math.sin(ry)) > 0.5, hw = turned ? 2.7 : 3.6, hd = turned ? 3.6 : 2.7;
+      solids.push([x - hw, x + hw, z - hd, z + hd]);
+    });
+
+    const pole = mat(0x2b2f3a), lamp = mat(0xfff1c4, { emissive: 0xffd98a, emissiveIntensity: 0 }); lamp.userData.dyn = true;
+
+    /* ----- perumahan padat: semua rumah tambahan berbagi beberapa InstancedMesh ----- */
+    const town = rng(777), white = mat(0xffffff, { roughness: 0.85 });
+    const mergeBoxes = (parts) => {
+      const pos = [], nor = [];
+      for (const [w, h, d, x, y, z] of parts) {
+        const g = new T.BoxGeometry(w, h, d).translate(x, y, z).toNonIndexed();
+        pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); g.dispose();
+      }
+      const out = new T.BufferGeometry();
+      out.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      out.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+      return out;
+    };
+    const extraHouses = suburbHouses();
+    const walls = instanced(new T.BoxGeometry(7, 1, 5.2).translate(0, 0.5, 0), white, extraHouses.length);
+    const roofs = instanced(new T.ExtrudeGeometry(roofShape, { depth: 5.8, bevelEnabled: false }).translate(0, 0, -2.9), mat(0xffffff, { roughness: 0.8, flatShading: true }), extraHouses.length);
+    const windows = instanced(mergeBoxes([[1.35, 0.95, 0.05, -2.2, 1.5, 2.63], [1.35, 0.95, 0.05, 2.2, 1.5, 2.63]]), glass, extraHouses.length);
+    const upper = instanced(mergeBoxes([[1.35, 0.95, 0.05, -2.2, 3.4, 2.63], [1.35, 0.95, 0.05, 2.2, 3.4, 2.63]]), glass, extraHouses.length);
+    const doors = instanced(mergeBoxes([[1.1, 2.1, 0.06, 0, 1.05, 2.62]]), door, extraHouses.length);
+    extraHouses.forEach(([x, z, ry], i) => {
+      const tall = town() < 0.4 ? 4.6 : 3;
+      put(walls, i, x, 0, z, ry, 1, tall, 1); put(roofs, i, x, tall, z, ry, 1, 0.8 + town() * 0.4, 1);
+      put(windows, i, x, 0, z, ry, 1, 1, 1); put(upper, i, x, 0, z, ry, 1, tall > 4 ? 1 : 0, 1); put(doors, i, x, 0, z, ry, 1, 1, 1);
+      walls.setColorAt(i, color.setHex(WALLC[(town() * WALLC.length) | 0])); roofs.setColorAt(i, color.setHex(ROOFC[(town() * ROOFC.length) | 0]));
+      if (Math.abs(x) < REACH && Math.abs(z) < REACH) {
+        const turned = Math.abs(Math.sin(ry)) > 0.5, hw = turned ? 2.7 : 3.6, hd = turned ? 3.6 : 2.7;
+        solids.push([x - hw, x + hw, z - hd, z + hd]);
+      }
+    });
+
+    for (const z of [-63.5, -54.5, 54.5, 63.5]) box(108.4, 0.02, z * z > 3000 ? 2 : 2.6, road, 0, -0.025, z);
+    for (const s of [-1, 1]) box(2.6, 0.02, 109 - 2.6, road, s * FAR_ROAD.x, -0.025, 0);
+
+    const treeAt = [];
+    for (const x of [-49, -40, -31, -22, -13, -4, 5, 14, 23, 32, 41, 49]) for (const z of [-72, 72]) treeAt.push([x + town() * 3, z + town() * 2]);
+    for (const x of [-49, 49]) for (const z of [-68, -59, -48, -42, 42, 48, 59, 68]) treeAt.push([x + town() * 1.5, z + town() * 2]);
+    for (const x of [-57.5, 57.5]) for (let z = -54; z <= 54; z += 7.2) treeAt.push([x, z + town()]);
+    const trunks = instanced(new T.CylinderGeometry(0.18, 0.26, 1.6, 6).translate(0, 0.8, 0), door, treeAt.length);
+    const crowns = instanced(new T.ConeGeometry(1.4, 3.4, 7).translate(0, 3, 0), mat(0x1f5a35, { roughness: 1, flatShading: true }), treeAt.length);
+    treeAt.forEach(([x, z], i) => { const s = 0.7 + town() * 0.6; put(trunks, i, x, 0, z, 0, s, s, s); put(crowns, i, x, 0, z, town() * 6, s, s, s); });
+
+    /* ----- kota: gedung pencakar langit (hanya pemandangan, di luar jangkauan pemain) ----- */
+    const facade = (night) => {
+      const lit = rng(99);
+      const t = canvasTex(128, 128, (g) => {
+        g.fillStyle = night ? '#141a2c' : '#f4f6fa'; g.fillRect(0, 0, 128, 128);
+        for (let i = 0; i < 64; i++) {
+          g.fillStyle = night ? (lit() < 0.38 ? ['#ffd98a', '#ffefc2', '#a9d4ff'][(lit() * 3) | 0] : '#232b42') : ['#5f7fa6', '#6f93ba', '#86a9cc'][(lit() * 3) | 0];
+          g.fillRect((i % 8) * 16 + 4, ((i / 8) | 0) * 16 + 4, 10, 9);
+        }
+      });
+      t.wrapS = t.wrapT = T.RepeatWrapping; return t;
+    };
+    const dayTex = facade(false), nightTex = facade(true), haze = new T.Color();
+    const cityMats = [0.14, 0.42].map((amt) => {
+      const m = new T.MeshBasicMaterial({ map: dayTex, vertexColors: true, fog: false, toneMapped: false });
+      m.onBeforeCompile = (sh) => {
+        sh.uniforms.uHaze = { value: haze }; sh.uniforms.uAmt = { value: amt };
+        sh.fragmentShader = 'uniform vec3 uHaze; uniform float uAmt;\n' + sh.fragmentShader.replace('#include <fog_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, uAmt);');
+      };
+      return m;
+    });
+    const CITY = [0xcfd8e6, 0xb6c6dc, 0xe2d6c8, 0xa9bccb, 0xd5cfe0, 0xc4d6d2].map((c) => new T.Color(c));
+    const buffers = new Map();
+    const tower = (b, side, x, z, w, d, y0, y1, c) => {
+      const key = side + ':' + b.layer;
+      if (!buffers.has(key)) buffers.set(key, { layer: b.layer, pos: [], uv: [], col: [] });
+      const g = buffers.get(key), x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2, inner = side > 0 ? x0 : x1;
+      const face = (p, len, shade, flat) => {
+        const u0 = flat ? 0 : b.u / 8, v0 = flat ? 0 : (b.v + y0 / 1.4) / 8, du = flat ? 0.001 : len / 12.8, dv = flat ? 0.001 : (y1 - y0) / 11.2;
+        const uv = [[u0, v0], [u0 + du, v0], [u0 + du, v0 + dv], [u0, v0 + dv]];
+        for (const k of [0, 1, 2, 0, 2, 3]) { g.pos.push(...p[k]); g.uv.push(...uv[k]); g.col.push(c.r * shade, c.g * shade, c.b * shade); }
+      };
+      // sisi yang membelakangi halaman tidak pernah terlihat, jadi tidak dibuat
+      const zs = side > 0 ? [inner, inner, z0, z1] : [inner, inner, z1, z0];
+      face([[zs[0], y0, zs[2]], [zs[1], y0, zs[3]], [zs[1], y1, zs[3]], [zs[0], y1, zs[2]]], d, 1);
+      face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], w, 0.72);
+      face([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], w, 0.72);
+      face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], w, 0.5, true);
+    };
+    skyline(rng(4242)).forEach((b) => {
+      const c = CITY[b.c];
+      tower(b, b.side, b.x, b.z, b.w, b.d, 0, b.h, c);
+      if (b.top < 0.55) tower(b, b.side, b.x, b.z, b.w * 0.65, b.d * 0.65, b.h, b.h * (1.12 + b.top * 0.3), c);
+      if (b.top < 0.2) tower(b, b.side, b.x, b.z, 0.25, 0.25, b.h * (1.12 + b.top * 0.3), b.h * 1.35 + 2, c);
+    });
+    buffers.forEach(({ layer, pos, uv, col }) => {
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+      g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+      g.computeBoundingSphere();
+      root.add(new T.Mesh(g, cityMats[layer]));
+    });
+
+    /* ----- mobil lalu lalang (latar; berhenti bila pemain ada di depannya) ----- */
+    const CARS = 18;
+    const bodies = instanced(new T.BoxGeometry(1.7, 0.55, 3.5).translate(0, 0.62, 0), white, CARS);
+    const cabins = instanced(new T.BoxGeometry(1.55, 0.5, 1.8).translate(0, 1.14, -0.2), mat(0x2b3a52, { roughness: 0.25 }), CARS);
+    const wheels = instanced(new T.CylinderGeometry(0.34, 0.34, 1.82, 10).rotateZ(Math.PI / 2).translate(0, 0.34, 0), mat(0x16171c, { roughness: 1 }), CARS * 2);
+    const beams = instanced(mergeBoxes([[0.32, 0.14, 0.04, -0.55, 0.66, 1.76], [0.32, 0.14, 0.04, 0.55, 0.66, 1.76]]), lamp, CARS);
+    const CARC = [0xdc2626, 0x2563eb, 0xf8fafc, 0x111827, 0xfacc15, 0x10b981, 0x9ca3af];
+    const cars = Array.from({ length: CARS }, (_, i) => {
+      const path = i < 10 ? LANE : FAR_ROAD, dir = i % 2 ? 1 : -1, n = i < 10 ? 10 : CARS - 10;
+      bodies.setColorAt(i, color.setHex(CARC[i % CARC.length]));
+      return { path, dir, off: dir * (i < 10 ? 1.05 : 0.62), k: i < 10 ? 1 : 0.72, v: (i < 10 ? 4 : 5.5) + (dir > 0 ? 0.8 : 0), s: ((i % n) / n) * perimeter(path) };
+    });
+    function driveCars(dt, eye) {
+      cars.forEach((a, i) => {
+        let q = rectPoint(a.path, a.s);
+        const ahead = (eye.x - q.x) * q.dx * a.dir + (eye.z - q.z) * q.dz * a.dir;
+        const side = Math.abs((eye.x - q.x) * q.dz - (eye.z - q.z) * q.dx);
+        if (!(ahead > 0 && ahead < 4.5 && side < 2.2)) { a.s += a.dir * a.v * dt; q = rectPoint(a.path, a.s); }
+        const dx = q.dx * a.dir, dz = q.dz * a.dir, x = q.x - dz * Math.abs(a.off), z = q.z + dx * Math.abs(a.off), ry = Math.atan2(dx, dz);
+        put(bodies, i, x, 0, z, ry, a.k, a.k, a.k); put(cabins, i, x, 0, z, ry, a.k, a.k, a.k); put(beams, i, x, 0, z, ry, a.k, a.k, a.k);
+        for (const k of [0, 1]) { const o = (k ? 1.15 : -1.15) * a.k; put(wheels, i * 2 + k, x + dx * o, 0, z + dz * o, ry, a.k, a.k, a.k); }
+      });
+      for (const m of [bodies, cabins, wheels, beams]) m.instanceMatrix.needsUpdate = true;
+    }
+
+    /* ----- lampu jalan: kepala berpendar + lingkaran cahaya palsu di tanah ----- */
+    const lampAt = [];
+    for (let s = 5; s < perimeter(WALKS[1]) - 4; s += 13) lampAt.push(rectPoint(WALKS[1], s));
+    lampAt.forEach((q) => { box(0.12, 3.2, 0.12, pole, q.x, 1.6, q.z); box(0.4, 0.22, 0.4, lamp, q.x, 3.25, q.z); });
+    const glowTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 2, 32, 32, 31); r.addColorStop(0, 'rgba(255,214,140,.55)'); r.addColorStop(1, 'rgba(255,214,140,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
+    const glowM = new T.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 });
+    const glows = instanced(new T.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), glowM, lampAt.length);
+    lampAt.forEach((q, i) => put(glows, i, q.x, 0.03, q.z, 0, 1, 1, 1));
+
+    /* ----- semak & bunga hias di halaman ----- */
+    const bushM = mat(0x2f7a42, { roughness: 1, flatShading: true });
+    const bushAt = [];
+    for (let x = -FX + 2; x <= FX - 2; x += 4.3) { bushAt.push([x, -FX + 0.9]); if (Math.abs(x - GX) > 3) bushAt.push([x, FZ - 0.9]); }
+    for (let z = -FX + 4; z <= FZ - 4; z += 4.3) bushAt.push([-FX + 0.9, z], [FX - 0.9, z]);
+    const bushes = instanced(new T.IcosahedronGeometry(0.55, 1), bushM, bushAt.length);
+    bushAt.forEach(([x, z], i) => { const s = 0.75 + rand() * 0.6; put(bushes, i, x, 0.3 * s, z, rand() * 6, s, s * 0.8, s); });
+
+    const flowers = [];
+    for (let z = 11; z < FZ - 2.5; z += 0.5) for (const s of [-1, 1]) flowers.push({ x: GX + s * (1.15 + rand() * 0.35), z: z + rand() * 0.3 });
+    const petals = instanced(new T.IcosahedronGeometry(0.09, 0), mat(0xffffff, { roughness: 0.8, flatShading: true }), flowers.length);
+    const stems = instanced(new T.CylinderGeometry(0.012, 0.012, 0.18, 4), mat(0x3f8f4a), flowers.length);
+    const PETAL = [0xf472b6, 0xfbbf24, 0xf87171, 0xa78bfa, 0xffffff];
+    flowers.forEach((f, i) => petals.setColorAt(i, color.setHex(PETAL[i % PETAL.length])));
+
+    /* ----- rumput panjang & batu ----- */
+    const blades = [];
+    for (let i = 0; i < 9; i++) {
+      const a = rand() * Math.PI * 2, rr = rand() * 0.16, bx0 = Math.cos(a) * rr, bz0 = Math.sin(a) * rr;
+      const hh = 0.42 + rand() * 0.38, wx = Math.cos(a + 1.57) * 0.03, wz = Math.sin(a + 1.57) * 0.03;
+      blades.push(bx0 - wx, 0, bz0 - wz, bx0 + wx, 0, bz0 + wz, bx0 * 1.9, hh, bz0 * 1.9);
+    }
+    const tuftG = new T.BufferGeometry();
+    tuftG.setAttribute('position', new T.Float32BufferAttribute(blades, 3));
+    tuftG.setAttribute('normal', new T.Float32BufferAttribute(blades.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    const spot = (margin) => ({ x: (rand() * 2 - 1) * (FX - margin), z: -FX + margin + rand() * (FX + FZ - 2 * margin) });
+    const clearOfGate = (q) => !(Math.abs(q.x - GX) < 1.9 && q.z > 8);
+    const grass = [];
+    for (let c = 0; c < 46; c++) {
+      const mid = spot(2);
+      for (let i = 0; i < 9; i++) {
+        const q = { x: mid.x + (rand() - 0.5) * 1.8, z: mid.z + (rand() - 0.5) * 1.8 };
+        if (clearOfGate(q)) grass.push({ ...q, y: 0.3, r: 0.34, s: 0.8 + rand() * 0.55, a: rand() * 6, gone: 0, hidden: false });
+      }
+    }
+    const tufts = instanced(tuftG, mat(0xffffff, { roughness: 1, side: T.DoubleSide }), grass.length);
+    grass.forEach((q, i) => tufts.setColorAt(i, color.setHSL(0.27 + rand() * 0.06, 0.55, 0.3 + rand() * 0.12)));
+    const rocks = [];
+    while (rocks.length < 48) { const q = spot(1.6); if (clearOfGate(q)) rocks.push({ ...q, y: 0.1, r: 0.22, s: 0.7 + rand() * 0.8, a: rand() * 6, gone: 0, hidden: false }); }
+    const stones = instanced(new T.DodecahedronGeometry(0.14, 0), mat(0xffffff, { roughness: 0.95, flatShading: true }), rocks.length);
+    rocks.forEach((q, i) => stones.setColorAt(i, color.setHSL(0.08, 0.08, 0.42 + rand() * 0.2)));
+
+    const drawGrass = (i) => { const q = grass[i], s = q.hidden ? 0 : q.s; put(tufts, i, q.x, 0, q.z, q.a, s, s * grassHeight(q.gone), s); tufts.instanceMatrix.needsUpdate = true; };
+    const drawRock = (i) => { const q = rocks[i], s = q.hidden || q.gone > 0 ? 0 : q.s; put(stones, i, q.x, 0.06 * q.s, q.z, q.a, s, s * 0.7, s); stones.instanceMatrix.needsUpdate = true; };
+    // sembunyikan yang tertimpa ruangan atau perabot (rumah bisa diperluas kapan saja)
+    function refit() {
+      grass.forEach((q, i) => { const hidden = !free(q.x, q.z); if (hidden !== q.hidden) { q.hidden = hidden; drawGrass(i); } });
+      rocks.forEach((q, i) => { const hidden = !free(q.x, q.z); if (hidden !== q.hidden) { q.hidden = hidden; drawRock(i); } });
+      flowers.forEach((f, i) => { const s = free(f.x, f.z) ? 1 : 0; put(petals, i, f.x, 0.2, f.z, i, s, s, s); put(stems, i, f.x, 0.09, f.z, 0, s, s, s); });
+      petals.instanceMatrix.needsUpdate = stems.instanceMatrix.needsUpdate = true;
+    }
+    grass.forEach((_, i) => drawGrass(i)); rocks.forEach((_, i) => drawRock(i));
+
+    /* ----- NPC latar (tanpa tabrakan dan interaksi) ----- */
+    const COUNT = 36;
+    const limb = (w, h, d) => new T.BoxGeometry(w, h, d).translate(0, -h / 2, 0); // poros di ujung atas
+    const torso = instanced(new T.CapsuleGeometry(0.2, 0.34, 3, 8), white, COUNT);
+    const head = instanced(new T.SphereGeometry(0.16, 10, 8), white, COUNT);
+    const hair = instanced(new T.SphereGeometry(0.175, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), white, COUNT);
+    const legs = instanced(limb(0.14, 0.74, 0.16), white, COUNT * 2);
+    const arms = instanced(limb(0.09, 0.6, 0.1), white, COUNT * 2);
+    const SHIRT = [0xef4444, 0x3b82f6, 0x22c55e, 0xf59e0b, 0xa855f7, 0xec4899, 0x14b8a6, 0xe5e7eb];
+    const PANTS = [0x1f2937, 0x374151, 0x1e3a5f, 0x5b4636], SKIN = [0xf2c9a0, 0xd9a577, 0xb57a50, 0x8d5a3a], HAIRC = [0x1a1110, 0x3b2314, 0x6b4a2b, 0x111111];
+    const npcs = Array.from({ length: COUNT }, (_, i) => {
+      const path = i < 22 ? WALKS[i % 2] : FAR_WALK;
+      torso.setColorAt(i, color.setHex(SHIRT[i % SHIRT.length])); head.setColorAt(i, color.setHex(SKIN[i % SKIN.length])); hair.setColorAt(i, color.setHex(HAIRC[(i * 3) % HAIRC.length]));
+      for (const k of [0, 1]) { legs.setColorAt(i * 2 + k, color.setHex(PANTS[i % PANTS.length])); arms.setColorAt(i * 2 + k, color.setHex(SKIN[i % SKIN.length])); }
+      return { path, s: rand() * perimeter(path), dir: rand() < 0.5 ? -1 : 1, v: 0.8 + rand() * 0.7, h: 0.9 + rand() * 0.18, long: i % 3 === 0, step: rand() * 6 };
+    });
+    const base = new T.Matrix4(), local = new T.Matrix4(), rot = new T.Matrix4(), scl = new T.Matrix4(), out = new T.Matrix4();
+    const part = (m, i, x, y, z, swing, sy) => {
+      local.makeTranslation(x, y, z).multiply(rot.makeRotationX(swing)).multiply(scl.makeScale(1, sy || 1, 1));
+      m.setMatrixAt(i, out.multiplyMatrices(base, local));
+    };
+    function walkNpcs(dt, night) {
+      const active = night > 0.6 ? COUNT / 2 : COUNT;
+      npcs.forEach((n, i) => {
+        n.s += n.dir * n.v * dt; n.step += dt * n.v * 4.6;
+        const q = rectPoint(n.path, n.s), show = i < active ? n.h : 0;
+        base.makeRotationY(Math.atan2(-q.dx * n.dir, -q.dz * n.dir)).setPosition(q.x, 0, q.z).multiply(scl.makeScale(show, show, show));
+        const sw = Math.sin(n.step) * 0.55;
+        part(torso, i, 0, 1.1, 0, 0);
+        part(head, i, 0, 1.62, 0, 0);
+        part(hair, i, 0, n.long ? 1.62 : 1.65, n.long ? 0.04 : 0.015, -0.25, n.long ? 1.35 : 1);
+        for (const k of [0, 1]) {
+          const side = k ? 1 : -1;
+          part(legs, i * 2 + k, side * 0.1, 0.78, 0, sw * side);
+          part(arms, i * 2 + k, side * 0.27, 1.36, 0, -sw * side * 0.8);
+        }
+      });
+      for (const m of [torso, head, hair, legs, arms]) m.instanceMatrix.needsUpdate = true;
+    }
+
+    bake(T, still, { deep: true });
+
+    /* ----- langit: gradasi, matahari/bulan, bintang ----- */
+    const skyCanvas = sky.material.map.image, skyG = skyCanvas.getContext('2d');
+    const heaven = new T.Group(); root.add(heaven);
+    const orbM = new T.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: false });
+    const orb = new T.Mesh(new T.CircleGeometry(4, 24), orbM); heaven.add(orb);
+    const starPos = [];
+    for (let i = 0; i < 260; i++) { const a = rand() * Math.PI * 2, e = 0.12 + rand() * 1.35; starPos.push(Math.cos(a) * Math.cos(e) * 165, Math.sin(e) * 165, Math.sin(a) * Math.cos(e) * 165); }
+    const starG = new T.BufferGeometry(); starG.setAttribute('position', new T.Float32BufferAttribute(starPos, 3));
+    const starM = new T.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, depthWrite: false, opacity: 0 });
+    const stars = new T.Points(starG, starM); stars.frustumCulled = false; heaven.add(stars);
+
+    /* ----- pewarnaan menurut waktu: hanya benda luar, jadi interior tidak ikut gelap ----- */
+    const tinted = new Set();
+    const collect = (o) => {
+      if (o.isMaterial) tinted.add(o);
+      else o.traverse((c) => { if (c.material && c.material.isMeshStandardMaterial) tinted.add(c.material); });
+    };
+    collect(root); (opts.extra || []).forEach(collect);
+    tinted.forEach((m) => { m.userData.base = m.color.clone(); });
+
+    /* ----- antarmuka ----- */
+    const store = (() => { try { return JSON.parse(localStorage.getItem('ddYard')) || {}; } catch (e) { return {}; } })();
+    const bag = { grass: store.grass | 0, rocks: store.rocks | 0 };
+    let mode = (store.mode | 0) % MODES.length, state = null, hudTxt = '', skyAt = 0, fitAt = 0, outside = false;
+    const persist = () => { try { localStorage.setItem('ddYard', JSON.stringify({ grass: bag.grass, rocks: bag.rocks, mode })); } catch (e) { /* penyimpanan penuh */ } };
+    const hud = document.createElement('div'); hud.className = 'yhud'; document.body.append(hud);
+    const ents = [{ yard: 'grass', name: 'Rumput panjang', label: 'Potong rumput' }, { yard: 'rock', name: 'Batu', label: 'Pungut batu' }];
+    const clock = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+    const bg = new T.Color();
+
+    function paint() {
+      const hour = MODES[mode][1];
+      const next = dayState(hour === null ? clock() : hour);
+      state = next;
+      const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+      const gr = skyG.createLinearGradient(0, 0, 0, skyCanvas.height);
+      gr.addColorStop(0, hex(next.top)); gr.addColorStop(0.5, hex(next.horizon)); gr.addColorStop(1, hex(next.horizon));
+      skyG.fillStyle = gr; skyG.fillRect(0, 0, skyCanvas.width, skyCanvas.height);
+      sky.material.map.needsUpdate = true;
+      const [r, g, b] = next.tint, dark = next.night > 0.5;
+      haze.setRGB(((next.horizon >> 16) & 255) / 255, ((next.horizon >> 8) & 255) / 255, (next.horizon & 255) / 255);
+      cityMats.forEach((m) => { m.map = dark ? nightTex : dayTex; if (dark) m.color.setRGB(1, 1, 1); else m.color.setRGB(r * 0.6, g * 0.6, b * 0.6); });
+      tinted.forEach((m) => { const c = m.userData.base; m.color.setRGB(c.r * r, c.g * g, c.b * b); });
+      glass.emissiveIntensity = next.night * 0.9; lamp.emissiveIntensity = next.night * 2.2; glowM.opacity = next.night * 0.8;
+      starM.opacity = next.night; stars.visible = next.night > 0.05;
+      const moon = next.night > 0.5, h = hour === null ? clock() : hour;
+      const a = (((h - (moon ? 18 : 6) + 24) % 24) / 12) * Math.PI;
+      orb.position.set(-Math.cos(a) * 116, 20 + Math.max(0, Math.sin(a)) * 72, -101); orb.lookAt(0, 0, 0);
+      orbM.color.setHex(moon ? 0xdbe4ff : 0xfff1a8); orb.scale.setScalar(moon ? 1 : 1.45);
+    }
+
+    return {
+      // dipanggil tiap frame; lounge = kamera berada di Ruang Bersama
+      update(dt, camera, lounge, indoors) {
+        root.visible = !lounge;
+        if (scene.fog) {
+          if (lounge) { scene.fog.color.setHex(0x2a2545); scene.fog.near = 24; scene.fog.far = 60; }
+          else if (state) { scene.fog.color.copy(bg.setHex(state.horizon)); scene.fog.near = 40; scene.fog.far = 130; }
+        }
+        outside = !lounge && !indoors;
+        const txt = outside ? [bag.grass, bag.rocks, MODES[mode][0] + ' (P)'].join('|') : '';
+        if (txt !== hudTxt) {
+          hudTxt = txt; hud.classList.toggle('on', !!txt);
+          hud.replaceChildren(...(txt ? txt.split('|').flatMap((v, i) => DDIcon.label(['grass', 'rock', 'clock'][i], v + (i < 2 ? '\u2003' : ''))) : []));
+        }
+        if (lounge) return;
+        if ((skyAt -= dt) <= 0) { skyAt = 5; paint(); }
+        if ((fitAt -= dt) <= 0) { fitAt = 1; refit(); }
+        heaven.position.set(camera.position.x, 0, camera.position.z);
+        grass.forEach((q, i) => { if (q.gone > 0) { const was = grassHeight(q.gone); q.gone = Math.max(0, q.gone - dt); if (grassHeight(q.gone) !== was) drawGrass(i); } });
+        rocks.forEach((q, i) => { if (q.gone > 0) { q.gone = Math.max(0, q.gone - dt); if (!q.gone) drawRock(i); } });
+        walkNpcs(dt, state.night);
+        driveCars(dt, camera.position);
+      },
+      pick(origin, dir, reach) {
+        const g = pickItem(grass, origin, dir, reach);
+        const r = pickItem(rocks, origin, dir, reach);
+        const hit = r && (!g || r.d < g.d + 0.3) ? { kind: 1, ...r } : g ? { kind: 0, ...g } : null;
+        if (!hit) return null;
+        ents[hit.kind].i = hit.i;
+        return { ent: ents[hit.kind], d: hit.d };
+      },
+      use(ent) {
+        if (ent.yard === 'rock') {
+          const q = rocks[ent.i];
+          if (!q || q.gone > 0 || q.hidden) return false;
+          q.gone = RESPAWN; drawRock(ent.i); bag.rocks++;
+        } else {
+          const q = grass[ent.i];
+          if (!q || q.gone > 0 || q.hidden) return false;
+          const was = grass.map((x) => x.gone);
+          bag.grass += cutAround(grass, ent.i, 0.9);
+          grass.forEach((x, i) => { if (x.gone !== was[i]) drawGrass(i); });
+        }
+        persist();
+        return true;
+      },
+      cycleTime() { mode = (mode + 1) % MODES.length; skyAt = 0; persist(); return MODES[mode][0]; },
+      // material yang warnanya diganti pemilik rumah (atap, tembok): catat warna dasarnya lagi
+      rebase(list) { list.forEach((m) => { m.userData.base = m.color.clone(); }); skyAt = 0; },
+    };
+  }
+
+  const api = { create, dayState, rectPoint, perimeter, pickItem, cutAround, grassHeight, suburbHouses, skyline };
+  if (typeof window !== 'undefined') window.DDOutdoor = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();
