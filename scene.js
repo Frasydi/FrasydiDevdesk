@@ -1767,8 +1767,9 @@
   [-GW, GW].forEach((x) => bx(0.3, 2.2, 0.3, fPost, [x, 1.1, 0], gateG));
   bx(GW * 2 + 0.3, 0.25, 0.3, fPost, [0, 2.3, 0], gateG);
   [-1, 1].forEach((s) => bx(0.06, 0.9, GW * 0.9, fRail, [s * GW, 0.75, -GW * 0.45], gateG));
-  const gateSign = new T.Mesh(new T.PlaneGeometry(2.4, 0.6), new T.MeshBasicMaterial({ side: T.DoubleSide, toneMapped: false, map: canvasTex(256, 64, (g) => { g.fillStyle = '#2a2018'; g.fillRect(0, 0, 256, 64); g.fillStyle = '#fcd9a0'; g.font = '700 34px Segoe UI, sans-serif'; g.textAlign = 'center'; g.fillText('Gerbang', 146, 44); DDIcon.draw(g, 'house', 46, 32, 36, '#fcd9a0'); }) }));
-  gateSign.position.set(0, 2.78, 0); gateG.add(gateSign);
+  // dua papan saling membelakangi supaya tulisan terbaca (tidak terbalik) dari luar maupun dalam
+  const gateSignG = new T.PlaneGeometry(2.4, 0.6), gateSignM = new T.MeshBasicMaterial({ toneMapped: false, map: canvasTex(256, 64, (g) => { g.fillStyle = '#2a2018'; g.fillRect(0, 0, 256, 64); g.fillStyle = '#fcd9a0'; g.font = '700 34px Segoe UI, sans-serif'; g.textAlign = 'center'; g.fillText('Gerbang', 146, 44); DDIcon.draw(g, 'house', 46, 32, 36, '#fcd9a0'); }) });
+  [1, -1].forEach((s) => { const o = new T.Mesh(gateSignG, gateSignM); o.position.set(0, 2.78, s * 0.01); o.rotation.y = s > 0 ? 0 : Math.PI; gateG.add(o); });
   const gateHit = new T.Mesh(new T.BoxGeometry(GW * 2 + 0.6, 2.6, 0.8), new T.MeshBasicMaterial({ visible: false })); gateHit.position.set(0, 1.3, 0); gateG.add(gateHit);
   Perf.bake(T, fenceG, { deep: true }); Perf.bake(T, gateG);
   const gateEnt = { name: 'Gerbang', gate: true };
