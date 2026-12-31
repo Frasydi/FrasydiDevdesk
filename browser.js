@@ -85,7 +85,18 @@
     }
     stage.classList.toggle('hist', on); histB.classList.toggle('on', on);
   });
-  el.append(strip, h('div', { class: 'br-bar' }, back, fwd, rel, hard, addr, list, zoomOut, zoomB, zoomIn, devtools, histB, toolsB, btn(DDIcon('plus'), 'Tab baru', () => newTab('about:blank', true))), stage, empty);
+  // kamera game: tombol nyala/mati, plus emot karakter saat kamera sedang dipakai
+  const vcam = window.DDVcam;
+  const camB = btn('', '', () => vcam.setOn(!vcam.on));
+  const camEmo = h('span', { class: 'br-emo' }, ...[['wave', 'hand'], ['thumbsup', 'thumb'], ['laugh', 'laugh'], ['nod', 'nod']].map(([id, ic]) => btn(DDIcon(ic), 'Emot ' + id, () => window.DDRoom && window.DDRoom.emote(id))));
+  const camSync = () => {
+    camB.replaceChildren(...DDIcon.label('camera', vcam.on ? (vcam.live ? 'Kamera game: dipakai' : 'Kamera game') : 'Webcam asli'));
+    camB.title = vcam.on ? 'Meeting melihat karakter game, webcam asli tidak dibuka. Klik untuk memakai webcam asli (nyalakan ulang kamera di meeting).' : 'Meeting memakai webcam asli. Klik untuk memakai kamera game (nyalakan ulang kamera di meeting).';
+    camB.classList.toggle('on', vcam.on);
+    camEmo.style.display = vcam.live ? '' : 'none';
+  };
+  if (vcam) { vcam.onChange(camSync); camSync(); }
+  el.append(strip, h('div', { class: 'br-bar' }, back, fwd, rel, hard, addr, list, zoomOut, zoomB, zoomIn, devtools, histB, toolsB, vcam && camEmo, vcam && camB, btn(DDIcon('plus'), 'Tab baru', () => newTab('about:blank', true))), stage, empty);
   addr.setAttribute('list', 'br-sugg');
   stage.append(toolsGrid, viewWrap, histView);
   // pindah antar alat dari dalam alat (App.go) tetap di panel Browser, bukan berpindah ke objek 3D
@@ -127,7 +138,7 @@
   function close(id) {
     const i = tabs.findIndex((t) => t.id === id);
     if (i < 0) return;
-    tabs[i].wv.remove(); tabs.splice(i, 1);
+    tabs[i].wv.remove(); if (window.DDVcam) window.DDVcam.drop(tabs[i].wv); tabs.splice(i, 1);
     if (active === id) { const n = tabs[Math.min(i, tabs.length - 1)]; active = n ? n.id : null; if (n) activate(n.id); else { draw(); notify(); } } else { draw(); notify(); }
   }
 
@@ -138,6 +149,7 @@
     wv.src = 'about:blank';
     const t = { id: null, wv, url: '', title: '', pending: url };
     stage.append(wv);
+    if (window.DDVcam) window.DDVcam.attach(wv);
     wv.addEventListener('dom-ready', async () => {
       t.id = wv.getWebContentsId();
       tabs.push(t);

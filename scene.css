@@ -17,17 +17,60 @@ body.locked #cross{display:block}
 #hint b{color:#cfd6ff;font-weight:600}
 @media (max-width:720px){#hint i{display:none}#hint{padding:8px 12px;gap:5px 10px}}
 body.locked #hint{opacity:.45}
-#snd{position:fixed;top:12px;right:12px;z-index:20;width:34px;height:34px;padding:0;border-radius:50%;font-size:15px;line-height:1;background:rgba(15,17,23,.88);border:1px solid #2c3550}
-#snd.off{opacity:.55}
-body.flat #snd{display:none}
+#snd,#bgm,#skybtn,#hudbtn{position:fixed;top:12px;right:12px;z-index:20;width:34px;height:34px;padding:0;border-radius:50%;font-size:15px;line-height:1;background:rgba(15,17,23,.88);border:1px solid #2c3550}
+#bgm{right:54px}
+#skybtn{right:96px}
+#snd.off,#bgm.off{opacity:.55}
+#hudbtn{right:138px}
+body.flat #snd,body.flat #bgm,body.flat #skybtn,body.flat #hudbtn{display:none}
+/* HUD disembunyikan: crosshair, panel yang sengaja dibuka, dan tombol pengembali (samar) tetap ada */
+body.nohud:not(.flat) :is(#hint,#tip,#snd,#bgm,#skybtn,#focuschip,#catbar,#heldbar,.needs,.actbar,.gscore,.yhud,#mp-chip,#mp-alert,#mp-mic,#mp-tgt,#mp-gaze,#mp-float,#cls-p){display:none!important}
+body.nohud #hudbtn{opacity:.25}body.nohud #hudbtn:hover{opacity:1}
 #tip{position:fixed;z-index:25;pointer-events:none;padding:6px 12px;border-radius:8px;background:rgba(10,12,20,.92);border:1px solid #3a4258;
   color:#fff;font-size:12px;opacity:0;transition:opacity .12s;white-space:nowrap}
 #tip small{display:block;color:var(--mut);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
 #tip em{color:var(--acc2);font-style:normal;font-size:11px}
+#wb{position:fixed;inset:0;z-index:75;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px;background:rgba(5,7,14,.88);color:#e6e8ee;font:13px system-ui,-apple-system,"Segoe UI",sans-serif}
+#wb.on{display:flex}
+#wb canvas{width:min(96vw,(100vh - 110px) * 1600 / 760);height:auto;border-radius:10px;background:#f8fafc;cursor:crosshair;touch-action:none;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.wb-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;width:min(96vw,1100px)}
+.wb-bar button{padding:6px 11px;border-radius:7px;background:#161b2b;border:1px solid #2c3550;color:#e6e8ee;cursor:pointer}
+.wb-bar button.on{border-color:#a78bfa;box-shadow:0 0 0 2px #a78bfa}
+.wb-bar button:disabled{opacity:.4;cursor:default}
+.wb-bar button.wb-c{width:28px;height:28px;padding:0;border-radius:50%}
+.wb-sep{width:10px}.wb-grow{flex:1}
 #msg{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:70;padding:6px 16px;border-radius:99px;background:rgba(10,12,20,.92);border:1px solid #3a4258}
 #msg:empty{display:none}
 #catbar{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);z-index:28;display:none;gap:8px}
 #catbar.on{display:flex}
+/* photo mode: semua UI disembunyikan kecuali kanvas & bilah foto */
+body.photo>*:not(#gl):not(#photobar){visibility:hidden!important}
+#photobar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;display:none;flex-direction:column;align-items:center;gap:7px;max-width:calc(100vw - 24px);padding:10px 14px;border-radius:14px;background:rgba(10,12,20,.9);border:1px solid rgba(124,140,255,.35);color:#fff}
+body.photo #photobar{display:flex}body.photo.photo-clean #photobar,body.flat #photobar{display:none}
+#photobar .ph-row{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+#photobar .ph-tip{color:var(--mut);font-size:10.5px;text-align:center}
+body.photo-flash #gl{opacity:.35}
+/* perpustakaan & pembaca buku */
+body.reading>*:not(#gl):not(#bookui):not(#msg){visibility:hidden!important}
+body.staging>*:not(#gl):not(#msg):not(#tvweb):not(#s3in){visibility:hidden!important}
+#bookui{position:fixed;inset:0;z-index:60;display:none;color:#e6e8ee;font:13px system-ui,-apple-system,"Segoe UI",sans-serif}
+#bookui.on{display:block}
+#bookui button{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 12px;border-radius:99px;background:rgba(20,23,38,.95);border:1px solid #3a4258;color:#fff;font-size:12px;cursor:pointer}
+#bookui button:hover{border-color:var(--acc2)}
+#bookui button.bk-main{background:#4452c9;border-color:#7c8cff}
+#bookui input,#bookui select{padding:6px 8px;border-radius:8px;background:#10121c;border:1px solid #3a4258;color:#fff}
+#heldbar{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:29;display:none;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 16px);color:#fff;font-size:12px}
+#heldbar.on{display:flex}body.flat #heldbar{display:none}
+#heldbar button{display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:99px;background:rgba(10,12,20,.92);border:1px solid #3a4258;color:#fff;font-size:12px;cursor:pointer}
+#heldbar button:hover{border-color:var(--acc2)}
+#heldbar kbd{padding:0 5px;border-radius:4px;background:#2a3146;font-size:10px}
+#heldbar .bk-page{padding:6px 10px;border-radius:99px;background:rgba(10,12,20,.92)}
+#heldbar.on~#catbar{bottom:110px}
+.bk-stage{position:absolute;inset:0;cursor:pointer;touch-action:none}
+.bk-top,.bk-bar{position:absolute;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;max-width:calc(100% - 24px);width:max-content;padding:8px 14px;border-radius:14px;background:rgba(10,12,20,.85);border:1px solid rgba(124,140,255,.3)}
+.bk-top{top:10px}.bk-top b{max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bk-bar{bottom:12px}.bk-bar input[type=range]{width:min(280px,30vw);padding:0}
+.bk-bar .bk-jump{width:70px}.bk-page{min-width:130px;text-align:center}.bk-bar small{color:var(--mut);width:100%;text-align:center}
 #catbar button,#catname button{padding:7px 12px;border-radius:99px;background:rgba(10,12,20,.92);border:1px solid #3a4258;color:#fff;font-size:12px;cursor:pointer}
 #catbar button:hover,#catname button:hover{border-color:var(--acc2)}
 #catbar kbd{margin-left:4px;padding:0 5px;border-radius:4px;background:#2a3146;font-size:10px}
@@ -38,38 +81,38 @@ body.flat #catbar,body.flat #catname{display:none!important}
 #catname input{padding:8px 10px;border-radius:8px;border:1px solid #3a4258;background:#151a28;color:#fff;font-size:14px;outline:none}
 #catname input:focus{border-color:var(--acc2)}
 #catname .cn-row{display:flex;gap:8px;justify-content:flex-end}
+body.flat #wallui{display:none!important}
+#wallui{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.45);color:#e6e8ee;font:13px system-ui,-apple-system,"Segoe UI",sans-serif}
+#wallui.on{display:flex}
+#wallui .wu-card{display:flex;flex-direction:column;gap:10px;width:360px;max-width:100%;max-height:100%;overflow-y:auto;padding:16px 18px;border-radius:14px;background:rgba(10,12,20,.97);border:1px solid #3a4258}
+#wallui .wu-row{display:flex;gap:8px;align-items:flex-end}
+#wallui .wu-row.end{justify-content:flex-end}
+#wallui .wu-row.between{justify-content:space-between;align-items:center}
+#wallui button{padding:7px 12px;border-radius:99px;background:#151a28;border:1px solid #3a4258;color:#fff;font-size:12px;cursor:pointer}
+#wallui button:hover{border-color:var(--acc2)}
+#wallui button.ok{background:#2563eb;border-color:#2563eb}
+#wallui button:disabled{opacity:.5;cursor:default}
+#wallui input,#wallui select{width:100%;box-sizing:border-box;min-width:0;padding:7px 9px;border-radius:8px;border:1px solid #3a4258;background:#151a28;color:#fff;font:inherit;color-scheme:dark}
+#wallui label{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;font-size:11px;color:#9aa4bd}
+#wallui form{display:flex;flex-direction:column;gap:8px}
+#wallui .wu-note{width:300px}
+#wallui textarea{resize:none;padding:12px;border:0;border-radius:6px;color:#1f2937;font:600 15px system-ui,sans-serif;outline:none}
+#wallui .wu-color{width:28px;height:28px;padding:0;border:2px solid transparent}
+#wallui .wu-color.on{border-color:#fff}
+#wallui ul,#wallui ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+#wallui ol{padding-left:18px;list-style:decimal;color:#b9c1d6;font-size:12px;user-select:text;overflow-wrap:anywhere}
+#wallui li{display:flex;align-items:center;gap:6px}
+#wallui li i{display:inline-block;min-width:66px;font-style:normal;color:#7dd3fc}
+#wallui li span{flex:1;min-width:0;overflow-wrap:anywhere}
+#wallui .wu-edit{padding:3px 10px}
+#wallui .wu-del{color:#fca5a5}
+#wallui li small{color:#9aa4bd}
+#wallui .wu-status{margin:0;color:#fbbf24;overflow-wrap:anywhere}
 #tvframe{position:fixed;left:0;top:0;width:640px;height:360px;border:0;background:#000;transform-origin:0 0;pointer-events:none;z-index:8;opacity:0}
 #tvweb{position:fixed;left:0;top:0;width:854px;height:480px;display:flex;border:0;background:#000;transform-origin:0 0;pointer-events:none;z-index:8;opacity:0}
-#tvweb.br{left:4vw;top:calc(4vh + 48px);width:92vw;height:calc(92vh - 48px);transform:none!important;pointer-events:auto;z-index:81;opacity:1!important;clip-path:none!important}
-#tvpanel .tv-bar{display:none}
-#tvpanel.web{align-items:flex-start}
-#tvpanel.web .tv-card{display:none}
-#tvpanel.web .tv-bar{display:flex;align-items:center;gap:8px;position:absolute;left:4vw;top:4vh;width:92vw;height:48px;box-sizing:border-box;padding:0 12px;background:rgba(10,12,20,.98);border:1px solid #3a4258;border-radius:12px 12px 0 0;color:#fff;font-size:13px}
-#tvpanel .tv-bar .tv-ttl{flex:1;font-weight:600}
-#tvpanel .tv-bar .tv-v2{width:110px}
-#tvpanel{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}
-#tvpanel.on{display:flex}
-#tvpanel .tv-card{display:flex;flex-direction:column;gap:10px;padding:16px 18px;width:min(440px,92vw);border-radius:14px;background:rgba(10,12,20,.96);border:1px solid #3a4258;color:#fff;font-size:13px}
-#tvpanel input[type=text],#tvpanel input[type=password]{padding:8px 10px;border-radius:8px;border:1px solid #3a4258;background:#151a28;color:#fff;font-size:13px;outline:none}
-#tvpanel input[type=text]:focus,#tvpanel input[type=password]:focus{border-color:var(--acc2)}
-#tvpanel .tv-msg{min-height:0;color:#fca5a5;font-size:11px}
-#tvpanel .tv-msg:empty{display:none}
-#tvpanel .tv-list{display:flex;flex-direction:column;gap:4px;max-height:160px;overflow:auto}
-#tvpanel .tv-it{display:flex;gap:4px}
-#tvpanel .tv-it button:first-child{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#tvpanel .tv-it .tv-x{padding:6px 9px}
-#tvpanel .tv-it .tv-res{display:flex!important;align-items:center;gap:8px;border-radius:10px;padding:4px 8px;white-space:normal!important;text-overflow:clip!important;text-align:left}
-#tvpanel .tv-res img{width:64px;height:36px;object-fit:cover;border-radius:4px;flex:none}
-#tvpanel .tv-res span{font-size:11px;line-height:1.3}
-#tvpanel .tv-live{font-size:12px;color:#cbd5e1}
-#tvpanel .tv-vol{display:flex;align-items:center;gap:8px}
-#tvpanel .tv-vol input{flex:1}
-#tvpanel .tv-row{display:flex;gap:8px;justify-content:flex-end}
-#tvpanel.guest .tv-card>:not(b):not(.tv-vol):not(.tv-row),#tvpanel.guest .tv-row button:not([data-a=no]){display:none!important}
-#tvpanel.guest .tv-card>b::after{content:" · hanya pemilik rumah yang bisa mengganti";font-weight:400;font-size:11px;color:#94a3b8}
-#tvpanel button{padding:7px 12px;border-radius:99px;background:#151a28;border:1px solid #3a4258;color:#fff;font-size:12px;cursor:pointer}
-#tvpanel button:hover{border-color:var(--acc2)}
-body.flat #tvframe,body.flat #tvpanel{display:none!important}
+/* posisi & ukuran .br diatur scene.js mengikuti layar TV 3D */
+#tvweb.br{transform:none!important;pointer-events:auto;z-index:40;opacity:1!important;clip-path:none!important}
+body.flat #tvframe{display:none!important}
 
 /* header = kartu Pengaturan di kiosk; tersembunyi saat berjalan */
 body:not(.flat) header{display:none}
@@ -84,6 +127,35 @@ body:not(.flat).settings header select{max-width:100%;flex:1 1 100%}
 body:not(.flat) #closeS{display:none}
 body:not(.flat).settings #closeS{display:inline-block;position:absolute;right:16px;top:12px}
 body.flat #closeS{display:none}
+body.flat #gset,body.flat #ghset{display:none}
+body:not(.flat).settings header{max-height:92vh;overflow-y:auto}
+#gset,#ghset,#cuset{flex-basis:100%;display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding-top:12px;border-top:1px solid #3a4258;font-size:12px}
+#ghset:empty,#cuset:empty{display:none}
+#gset form,#cuset form{display:flex;flex-direction:column;gap:8px;align-self:stretch}
+#gset ol{margin:0;padding-left:18px;color:#b9c1d6;user-select:text;overflow-wrap:anywhere}
+#gset label,#ghset label,#cuset label{display:flex;flex-direction:column;gap:3px;color:#9aa4bd;align-self:stretch}
+#gset input,#ghset input,#ghset textarea,#cuset input{box-sizing:border-box;width:100%;padding:7px 9px;border-radius:8px;border:1px solid #3a4258;background:#151a28;color:#fff;font:inherit;resize:none}
+#gset p,#ghset p,#cuset p{margin:0;color:#fbbf24;overflow-wrap:anywhere}
+#cuset a{color:#93c5fd}
+
+/* Mode Fokus, papan Kanban, papan GitHub */
+#focuschip{position:fixed;top:12px;right:180px;z-index:20;display:none;height:34px;padding:0 14px;border-radius:99px;background:rgba(15,17,23,.88);border:1px solid #2c3550;color:#e6e8ee;font:600 12px system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
+#focuschip.on{display:block}
+#focuschip[data-phase=focus]{border-color:#f87171}
+#focuschip[data-phase=break]{border-color:#4ade80}
+body.flat #focuschip,body.settings #focuschip{display:none}
+#wallui .wu-focus .wu-time{text-align:center;font:700 52px ui-monospace,Consolas,monospace}
+#wallui .wu-hint{margin:0;text-align:center;color:#9aa4bd}
+#wallui #cuset{flex:none}
+#wallui .wu-row.wrap{flex-wrap:wrap}
+#wallui .wu-row button.on{background:#2563eb;border-color:#2563eb}
+#wallui .wu-kanban{width:760px}
+#wallui .wu-inline{flex-direction:row;align-items:center}
+#wallui .wu-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;align-items:start}
+#wallui .wu-col{display:flex;flex-direction:column;gap:6px;min-height:160px;padding:8px;border-radius:10px;background:#101421}
+#wallui .wu-kanban li{flex-direction:column;align-items:stretch;padding:8px;border-radius:8px;background:#1b2133;cursor:grab}
+#wallui .wu-github{width:560px}
+#wallui .wu-link{flex:1;min-width:0;text-align:left;border-radius:8px;overflow-wrap:anywhere}
 
 /* panel fitur = layar hologram */
 #panel{--fx:#7c8cff;position:fixed;left:50%;top:50%;width:min(94vw,1500px);height:min(92vh,980px);transform:translate(-50%,-50%) scale(.9);
@@ -171,6 +243,8 @@ body:not(.flat) #panel{--acc:var(--fx);--acc2:var(--fx)}
 .pedbar .av-t{font-size:11px;color:#7dd3fc;text-align:left}
 .pedbar button.av-sw{width:22px;height:22px;padding:0;border-radius:6px}.pedbar button.av-sw.sel{outline:2px solid #f472b6;outline-offset:1px}
 .pedbar .av-row input[type=color]{width:30px;height:22px;padding:0;border:0;background:none}
+.pedbar .cat-top{flex-wrap:nowrap}.pedbar .cat-name{flex:1;min-width:0;padding:6px 9px;border-radius:8px;border:1px solid #3a4258;background:#151a28;color:#fff;font-size:13px}
+#catbar button[hidden]{display:none}
 .pedbar .eb-row{justify-content:center}
 .editbar .eb-ok{background:#f472b6;border-color:#f472b6;color:#1a0b14;font-weight:600}
 .editbar .eb-hint{color:var(--mut);font-size:10.5px}

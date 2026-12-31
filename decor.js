@@ -153,12 +153,19 @@
         return [h('div', { class: 'av-t' }, label), h('div', { class: 'av-row' }, ...sw, input)];
       }
       const opts = key === 'gender' ? [['pria', 'Pria'], ['wanita', 'Wanita']] : window.DDAvatar.options(key, av.gender);
+      const multi = key === 'acc', A = window.DDAvatar;
+      const isOn = (v) => multi ? (v === 'none' ? av.acc === 'none' : A.accList(av.acc).includes(v)) : av[key] === v;
+      const title = () => label + ' (' + opts.length + ')' + (multi ? ' · bisa ditumpuk, dipakai ' + A.accList(av.acc).length + '/' + A.ACC_MAX : '');
+      const head = h('div', { class: 'av-t' }, title());
       const btns = opts.map(([v, t]) => {
         const img = h('img', { class: 'av-pv', alt: '' });
         pvList.push([img, () => withChoice(key, v), key]);
-        return h('button', { class: 'av-opt' + (av[key] === v ? ' on' : ''), onclick: () => { set(key, v); btns.forEach((b, i) => b.classList.toggle('on', opts[i][0] === v)); } }, img, h('span', {}, t));
+        return h('button', { class: 'av-opt' + (isOn(v) ? ' on' : ''), onclick: () => {
+          set(key, multi ? A.toggleAcc(av.acc, v) : v);
+          btns.forEach((b, i) => b.classList.toggle('on', isOn(opts[i][0]))); head.textContent = title();
+        } }, img, h('span', {}, t));
       });
-      return [h('div', { class: 'av-t' }, label + ' (' + opts.length + ')'), h('div', { class: 'av-row' }, ...btns)];
+      return [head, h('div', { class: 'av-row' }, ...btns)];
     };
     const root = h('div', { class: 'dc-avatar' });
     const fill = () => {
@@ -176,6 +183,7 @@
     el.textContent = '';
     if (window.DDRoom && DDRoom.edit) el.append(h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.edit.start() }, ...DDIcon.label('wrench', 'Edit tata letak ruangan')), h('span', { class: 'muted' }, 'Pindah/putar objek, tambah meja, kursi, sofa, rak, karpet')), h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.house.open() }, ...DDIcon.label('house', 'Atur rumah')), h('span', { class: 'muted' }, 'Tambah ruangan, atap, dinding luar, jendela & pintu')));
     if (window.DDRoom && DDRoom.playerEdit) el.append(h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.playerEdit.start() }, ...DDIcon.label('user', 'Edit pemain')), h('span', { class: 'muted' }, 'Ubah tampilan karakter dengan pratinjau langsung')));
+    if (window.DDRoom && DDRoom.catEdit) el.append(h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.catEdit.start() }, ...DDIcon.label('user', 'Dandani kucing')), h('span', { class: 'muted' }, 'Motif & warna bulu, bentuk badan, telinga, ekor, mata, topi, baju, sayap')));
     const sign = h('input', { type: 'text', maxlength: 28, placeholder: 'My Dev Desk', value: signText, oninput: () => { signText = sign.value; applySign(signText); clearTimeout(signT); signT = setTimeout(() => store && store.set({ [SKEY]: signText }), 300); } });
     el.append(h('div', { class: 'dc-row' }, h('label', { class: 'dc-color' }, 'Teks neon di dinding', sign)));
     if (window.DDRoom && DDRoom.height) {

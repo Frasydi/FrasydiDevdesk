@@ -1,53 +1,59 @@
-/* Mode Ruang Bersama: rapat / kelas / kuliah. Host = guru/dosen: peserta di-mute sampai diizinkan (angkat tangan),
-   dan host bisa membagikan layar ke layar depan. Sinkron lewat pesan `rtc` ditandai data.cls (server lama tetap jalan). */
+/* Mode Ruang Bersama: rapat / kelas / kuliah / bioskop. Di kelas/kuliah host = guru/dosen: peserta di-mute sampai diizinkan
+   (angkat tangan). Host bisa membagikan layar ke layar depan; di bioskop juga memutar file film bersuara dan semua bebas bicara.
+   Sinkron lewat pesan `rtc` ditandai data.cls (server lama tetap jalan).
+   Bioskop hanya dikenal klien: di server ia 'kuliah' (kursinya sama) ditambah tanda `cinema` dari host. */
 (() => {
-  const LABEL = { rapat: 'Rapat', kelas: 'Kelas', kuliah: 'Kuliah' };
-  const SEATS = { rapat: [2, 3, 4, 5, 6, 8, 10, 12], kelas: [6, 8, 12, 16, 20, 24], kuliah: [12, 16, 20, 24, 28, 32] };
+  const LABEL = { rapat: 'Rapat', kelas: 'Kelas', kuliah: 'Kuliah', bioskop: 'Bioskop' };
+  const SEATS = { rapat: [2, 3, 4, 5, 6, 8, 10, 12], kelas: [6, 8, 12, 16, 20, 24], kuliah: [12, 16, 20, 24, 28, 32], bioskop: [12, 16, 20, 24, 28, 32] };
   const M = () => window.DDMulti;
   const L = () => window.DDRoom && window.DDRoom.lounge;
   const log = (k, m) => { const x = M(); if (x && x.log) x.log(k, m); };
   const room = () => { const r = M() && M().room; return r && r.kind === 'lounge' ? r : null; };
 
-  let me = null, ice = [], mode = 'rapat', serverModes = false, pending = null, note = '';
+  let me = null, ice = [], mode = 'rapat', serverModes = false, pending = null, note = '', cinema = false, volume = 0.8;
+  const wire = (m) => (m === 'bioskop' ? 'kuliah' : m);
+  const local = (m) => (cinema && wire(m) === 'kuliah' ? 'bioskop' : wire(m));
+  const quiet = () => mode === 'kelas' || mode === 'kuliah'; // mode dengan angkat tangan
   const speakers = new Set(), hands = new Set();
   const isHost = () => { const r = room(); return !!r && r.host === me; };
   const others = () => ((M() && M().players) || []).filter((p) => p.id !== me);
   const nameOf = (id) => (others().find((p) => p.id === id) || {}).name || 'Peserta';
 
   /* ---------- sinkron ---------- */
-  const state = () => ({ cls: 1, k: 'state', mode, speakers: [...speakers], hands: [...hands], share: !!stream });
+  const state = () => ({ cls: 1, k: 'state', mode: wire(mode), cinema: mode === 'bioskop', speakers: [...speakers], hands: [...hands], share: !!stream });
   const sendData = (to, data) => M().send({ t: 'rtc', to, kind: 'ice', data });
   const broadcast = (to) => { if (isHost()) (to ? [to] : others().map((p) => p.id)).forEach((id) => sendData(id, state())); };
   function applyFloor() {
     const r = room(), V = window.DDVoice;
-    if (V && V.floor) V.floor(!r || mode === 'rapat' ? null : [r.host, ...speakers]);
+    if (V && V.floor) V.floor(!r || !quiet() ? null : [r.host, ...speakers]);
   }
   function apply() {
     const r = room(), lounge = L(); if (!r || !lounge) return;
     if (r.table.mode !== mode) { r.table.mode = mode; lounge.table(r.table); }
-    lounge.hands(mode === 'rapat' ? [] : [...hands]);
+    lounge.hands(quiet() ? [...hands] : []);
     applyFloor(); render();
   }
   function setMode(m) {
     if (!LABEL[m]) m = 'rapat';
     if (m === mode) return;
     mode = m; speakers.clear(); hands.clear(); note = '';
-    if (mode === 'rapat') { stop(); closeIn(); }
+    if (mode === 'rapat') { stop(); closeIn(); } else if (mode !== 'bioskop' && player) stop();
   }
 
   /* host mengubah mode / meja / kursi */
   function setTable(shape, seats, m) {
     if (!isHost()) return;
+    cinema = m === 'bioskop';
     setMode(m);
     if (!serverModes && seats > 12) { seats = 12; note = 'Server belum diperbarui: maksimal 12 kursi'; log('warn', note); }
-    M().send({ t: 'table', shape, seats, ...(serverModes ? { mode } : {}) });
-    if (mode !== 'rapat' && L()) L().stand();
+    M().send({ t: 'table', shape, seats, ...(serverModes ? { mode: wire(mode) } : {}) });
+    if (quiet() && L()) L().stand();
     apply(); broadcast();
   }
 
   /* ---------- angkat tangan ---------- */
   function raise(on) {
-    const r = room(); if (!r || isHost() || mode === 'rapat') return;
+    const r = room(); if (!r || isHost() || !quiet()) return;
     if (on) hands.add(me); else { hands.delete(me); speakers.delete(me); }
     sendData(r.host, { cls: 1, k: 'hand', on });
     applyFloor(); render();
@@ -60,6 +66,7 @@
   /* ---------- layar presentasi ---------- */
   let stream = null, picker = null, inPeer = null, link = null;
   const out = new Map();
+  let player = null; // pemutar file film milik host; sumber stream bioskop
   const video = document.createElement('video');
   video.autoplay = true; video.playsInline = true; video.muted = true;
   const show = () => { const l = L(); if (l && video.srcObject) l.present(video); };
@@ -80,8 +87,13 @@
     e.stopImmediatePropagation(); e.preventDefault(); setFull(!open);
   }, true);
   video.addEventListener('resize', show);
-  const watch = (s) => { video.srcObject = s; video.play().catch(() => {}); show(); };
-  const unwatch = () => { setFull(false); video.srcObject = null; const l = L(); if (l) l.present(null); };
+  // `hear`: suara ikut diputar (penonton); host sudah mendengar dari pemutar/tab aslinya
+  const watch = (s, hear) => {
+    video.muted = !hear; video.volume = volume;
+    if (video.srcObject !== s) video.srcObject = s;
+    video.play().catch(() => { video.muted = true; video.play().catch(() => {}); }); show();
+  };
+  const unwatch = () => { setFull(false); video.srcObject = null; video.muted = true; const l = L(); if (l) l.present(null); };
 
   const chunks = () => link || (link = window.DDTvShare.link('cls'));
   const closePc = (P) => { try { P.pc.onicecandidate = P.pc.ontrack = P.pc.onconnectionstatechange = null; P.pc.close(); } catch { /* sudah tertutup */ } };
@@ -96,13 +108,31 @@
   }
   const flush = (P) => P.q.splice(0).forEach((c) => addIce(P, c));
   function drop(id) { const P = out.get(id); if (!P) return; out.delete(id); closePc(P); }
-  function stop(quiet) {
+  function stop(silent) {
     picker = null;
     if (!stream) return;
     stream.getTracks().forEach((t) => t.stop()); stream = null;
+    if (player) { player.onended = player.onplay = player.onpause = null; player.pause(); URL.revokeObjectURL(player.src); player = null; }
     [...out.keys()].forEach(drop); unwatch();
-    if (!quiet) { broadcast(); render(); }
+    if (!silent) { broadcast(); render(); }
   }
+  async function playFile(f) {
+    if (!f || !isHost() || mode !== 'bioskop') return;
+    const v = document.createElement('video'); v.src = URL.createObjectURL(f); v.volume = volume;
+    try {
+      await v.play();
+      const s = v.captureStream();
+      if (!s.getVideoTracks().length) throw new Error('tidak ada gambar');
+      if (!isHost() || mode !== 'bioskop') { v.pause(); URL.revokeObjectURL(v.src); return; }
+      // Chromium tidak bisa decode AC3/EAC3/DTS: gambar tetap jalan tanpa track audio
+      stop(true); player = v; stream = s; note = s.getAudioTracks().length ? '' : 'Film ini tanpa suara: audionya (mis. AC3/DTS) tidak didukung. Ubah ke AAC: ffmpeg -i film.mkv -c:v copy -c:a aac film.mp4';
+      s.getVideoTracks().forEach((t) => { t.contentHint = 'motion'; });
+      v.onended = () => stop(); v.onplay = v.onpause = () => render();
+      watch(s); broadcast();
+    } catch (e) { v.pause(); URL.revokeObjectURL(v.src); note = 'File ini tidak bisa diputar (coba MP4/WebM)'; log('err', 'Film: ' + e.message); }
+    render();
+  }
+  const seek = (d) => { if (player) player.currentTime = Math.max(0, player.currentTime + d); };
   function closeIn() { if (!inPeer) return; closePc(inPeer); inPeer = null; unwatch(); }
 
   // resolusi yang diterima penonton (dipilih host): lebar, tinggi, bitrate maksimal per penonton
@@ -112,11 +142,12 @@
   function tune(P) {
     const [w, h, rate] = RES[res];
     for (const s of P.pc.getSenders()) {
-      const q = s.getParameters(), size = s.track && s.track.getSettings();
+      if (!s.track || s.track.kind !== 'video') continue;
+      const q = s.getParameters(), size = s.track.getSettings();
       if (!size || !q.encodings || !q.encodings.length) continue;
       q.encodings[0].scaleResolutionDownBy = Math.max(1, (size.width || w) / w, (size.height || h) / h);
       q.encodings[0].maxBitrate = Math.min(rate, Math.round(8000000 / Math.max(1, others().length)));
-      q.degradationPreference = 'maintain-resolution'; s.setParameters(q).catch(() => {});
+      q.degradationPreference = player ? 'balanced' : 'maintain-resolution'; s.setParameters(q).catch(() => {});
     }
   }
   function setRes(v) { if (!RES[v]) return; res = +v; out.forEach(tune); render(); }
@@ -124,11 +155,15 @@
   async function capture(sourceId) {
     picker = null;
     try {
-      const s = sourceId
+      const movie = mode === 'bioskop';
+      let audio = movie;
+      // desktop bioskop: lewat getDisplayMedia supaya suara PC ikut; suara game sendiri (voice chat) disaring agar tidak bergema
+      if (sourceId && movie) audio = { restrictOwnAudio: !(await window.dd.pickScreen(sourceId)) };
+      const s = sourceId && !movie
         ? await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, maxWidth: 1920, maxHeight: 1080, maxFrameRate: 15 } } })
-        : await navigator.mediaDevices.getDisplayMedia({ audio: false, video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 15 } } });
+        : await navigator.mediaDevices.getDisplayMedia({ audio, video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: movie ? 30 : 15 } } });
       if (!isHost() || mode === 'rapat') { s.getTracks().forEach((t) => t.stop()); return; }
-      stream = s; note = '';
+      stop(true); stream = s; note = movie && !s.getAudioTracks().length ? 'Berbagi tanpa suara: perangkat/sumber ini tidak memberi audio.' : '';
       s.getVideoTracks().forEach((t) => { t.contentHint = 'detail'; t.addEventListener('ended', () => { if (stream === s) stop(); }); });
       watch(s); broadcast();
     } catch (e) { note = 'Gagal membagikan layar'; log('err', 'Layar: ' + e.message); }
@@ -162,7 +197,7 @@
       const r = room(); if (!r || from !== r.host) return;
       closeIn();
       const P = mkPeer(from, m.sid); inPeer = P;
-      P.pc.ontrack = (e) => watch(e.streams[0]);
+      P.pc.ontrack = (e) => watch(e.streams[0], e.streams[0].getAudioTracks().length > 0);
       await P.pc.setRemoteDescription({ type: m.type, sdp: m.sdp });
       const a = await P.pc.createAnswer(); await P.pc.setLocalDescription(a);
       if (inPeer !== P) return;
@@ -182,13 +217,13 @@
     try {
       if (data.k === 'state') {
         if (from !== r.host) return;
-        setMode(data.mode);
+        cinema = !!data.cinema; setMode(local(data.mode));
         speakers.clear(); (data.speakers || []).forEach((id) => speakers.add(id));
         hands.clear(); (data.hands || []).forEach((id) => hands.add(id));
         if (!data.share) closeIn();
         apply();
       } else if (data.k === 'hand') {
-        if (!isHost() || mode === 'rapat') return;
+        if (!isHost() || !quiet()) return;
         if (data.on) { if (!speakers.has(from)) hands.add(from); } else { hands.delete(from); speakers.delete(from); }
         apply(); broadcast();
       } else {
@@ -211,19 +246,39 @@
     const r = room(), on = !!r && mode !== 'rapat';
     panel.classList.toggle('on', on); panel.textContent = '';
     if (!on) return;
-    const host = isHost(), boss = mode === 'kuliah' ? 'dosen' : 'guru';
+    const host = isHost(), movie = mode === 'bioskop', boss = movie ? 'operator' : mode === 'kuliah' ? 'dosen' : 'guru';
     panel.append(el('b', {}, 'Mode ' + LABEL[mode] + (host ? ' · kamu ' + boss : '')));
+    const slider = () => {
+      const i = el('input', { type: 'range', min: '0', max: '1', step: '0.05', oninput: (e) => { volume = +e.target.value; video.volume = volume; if (player) player.volume = volume; } });
+      i.value = String(volume); return el('div', { class: 'r' }, el('span', {}, 'Volume film'), i);
+    };
+    if (movie && !host) {
+      panel.append(el('small', {}, 'Semua bebas bicara. X untuk layar penuh, Z untuk zoom.'), slider());
+      // suara diblokir autoplay: satu klik menyalakannya
+      if (video.muted && video.srcObject && video.srcObject.getAudioTracks().length) panel.append(el('button', { class: 'go', onclick: () => { watch(video.srcObject, true); render(); } }, ...DDIcon.label('sound-on', 'Nyalakan suara')));
+      return;
+    }
     if (!host) {
       const talk = speakers.has(me), up = hands.has(me);
       panel.append(el('small', {}, DDIcon(talk ? 'mic' : up ? 'hand' : 'mic-off'), ' ', talk ? 'Kamu boleh bicara (tekan V untuk mic)' : up ? 'Menunggu izin ' + boss + '…' : 'Mic-mu tidak terdengar. Angkat tangan untuk bicara.'),
         el('button', { class: talk || up ? '' : 'go', onclick: () => raise(!(talk || up)) }, ...(talk ? ['Selesai bicara (H)'] : up ? ['Turunkan tangan (H)'] : DDIcon.label('hand', 'Angkat tangan (H)'))));
       return;
     }
-    panel.append(el('button', { class: stream ? '' : 'go', onclick: () => (stream ? stop() : share()) }, ...DDIcon.label(stream ? 'stop' : 'screen-share', stream ? 'Berhenti berbagi layar' : 'Bagikan layar')));
+    if (movie) {
+      const file = el('input', { type: 'file', accept: 'video/*', onchange: (e) => playFile(e.target.files[0]) }); file.style.display = 'none';
+      panel.append(file, el('button', { class: stream ? '' : 'go', onclick: () => file.click() }, ...DDIcon.label('play', player ? 'Ganti film…' : 'Putar file film…')));
+      if (player) {
+        panel.append(el('div', { class: 'r' }, el('button', { title: 'Mundur 30 detik', onclick: () => seek(-30) }, DDIcon('skip-back')),
+          el('button', { onclick: () => (player.paused ? player.play().catch(() => {}) : player.pause()) }, ...DDIcon.label(player.paused ? 'play' : 'pause', player.paused ? 'Lanjut' : 'Jeda')),
+          el('button', { title: 'Maju 30 detik', onclick: () => seek(30) }, DDIcon('skip-forward'))), slider());
+      }
+    }
+    panel.append(el('button', { class: stream || movie ? '' : 'go', onclick: () => (stream ? stop() : share()) }, ...DDIcon.label(stream ? 'stop' : 'screen-share', player ? 'Hentikan film' : stream ? 'Berhenti berbagi layar' : 'Bagikan layar')));
     const pick = el('select', { onchange: (e) => setRes(e.target.value) }, Object.keys(RES).map((k) => el('option', { value: k }, k + 'p')));
     pick.value = String(res);
     panel.append(el('div', { class: 'r' }, el('span', {}, 'Resolusi layar'), pick));
     if (picker) panel.append(el('small', {}, 'Pilih layar / jendela:'), ...picker.map((s) => el('button', { onclick: () => capture(s.id) }, s.name)), el('button', { onclick: () => { picker = null; render(); } }, 'Batal'));
+    if (movie) { if (note) panel.append(el('small', {}, note)); return; }
     const row = (id, icon, ...buttons) => el('div', { class: 'r' }, DDIcon(icon), el('span', {}, nameOf(id)), buttons);
     hands.forEach((id) => panel.append(row(id, 'hand', el('button', { class: 'go', onclick: () => permit(id, true) }, 'Izinkan'), el('button', { title: 'Tolak', onclick: () => permit(id, false) }, DDIcon('x')))));
     speakers.forEach((id) => panel.append(row(id, 'mic', el('button', { onclick: () => permit(id, false) }, 'Cabut'))));
@@ -235,12 +290,12 @@
     if (e.key.toLowerCase() !== 'h' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !room() || mode === 'rapat') return;
     const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
     e.stopImmediatePropagation(); e.preventDefault();
-    if (isHost()) { if (document.pointerLockElement) document.exitPointerLock(); } else raise(!(hands.has(me) || speakers.has(me)));
+    if (isHost() || mode === 'bioskop') { if (document.pointerLockElement) document.exitPointerLock(); } else raise(!(hands.has(me) || speakers.has(me)));
   }, true);
 
   function reset() {
     stop(true); closeIn(); if (link) link.clear();
-    mode = 'rapat'; speakers.clear(); hands.clear(); note = ''; serverModes = false;
+    mode = 'rapat'; speakers.clear(); hands.clear(); note = ''; serverModes = false; cinema = false;
     applyFloor(); render();
   }
 
@@ -260,11 +315,11 @@
       if (serverModes) mode = LABEL[m.table.mode] ? m.table.mode : 'rapat';
       if (want && isHost() && want.mode !== 'rapat') setTable(want.shape, want.seats, want.mode);
       else { if (serverModes) { const r = room(); if (r) r.table.mode = mode; } applyFloor(); render(); }
-      return isHost() && mode !== 'rapat';
+      return isHost() && quiet();
     },
     table() {
       const r = room(); if (!r) return;
-      if (serverModes) setMode(r.table.mode);
+      if (serverModes) setMode(local(r.table.mode));
       apply(); broadcast();
     },
     add(id) { broadcast(id); render(); },

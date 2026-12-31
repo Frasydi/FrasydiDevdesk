@@ -172,6 +172,7 @@ Aturan di bagian ini mengalahkan batas 12 kursi/pemain di atas.
 - `seatPose` untuk `kuliah`: daftar tetap dari baris `[r, sudut]`: `[3.2,[0.17,0.51,0.85]]`, `[4.4,[0.12,0.36,0.6,0.84]]`, `[5.6,[0.1,0.31,0.52,0.73]]`, `[6.8,[0.09,0.27,0.45,0.63,0.81]]`. Per baris, per sudut `a`: `th = -a` lalu `th = +a`; `x = r·sin th`, `z = -4.2 + r·cos th`, `yaw = th`. Kursi `i` = elemen ke-`i`.
 - Berdiri tetap 0.8 di belakang kursi: `(x + 0.8·sin yaw, z + 0.8·cos yaw)`.
 - Angkat tangan, izin bicara, dan layar presentasi berjalan di klien lewat `rtc` (`data.cls`); server cukup relay.
+- Mode **Bioskop** hanya ada di klien: ke server dikirim `mode: "kuliah"`, ditandai `data.cinema` pada `rtc` dari host. Server tidak perlu diubah.
 - Tampilan karakter lengkap dikirim antar klien lewat `rtc` (`data.look`) setiap berubah; `avatar` di server hanya fallback dan field barunya boleh tetap dibuang.
 
 ## Perilaku umum server

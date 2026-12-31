@@ -52,6 +52,80 @@
     if (i !== M.idx) { M.idx = i; emit(); }
   }, 200);
 
+  /* ---------- panggung 3D: pemutar piringan hitam (rancangan 1000×680) ---------- */
+  M.refresh = () => { clearTimeout(pollT); poll(); };
+  let drag = 0;
+  const FLAT = [-Math.PI / 2, 0, 0];
+  M.page = (ui) => {
+    const s = M.s, at = M.seeking ? drag : M.pos(), k = !s.none && s.dur ? Math.min(1, at / s.dur) : 0;
+    ui.add('deck', { pos: [0, -180, 0], sig: 'deck', make: (kit) => kit.group(kit.box(660, 50, 380, kit.mat('#6b4a2f', { roughness: 0.75 }))) });
+    ui.add('mat', { pos: [0, -153, 0], sig: 'mat', make: (kit) => kit.group(kit.box(640, 6, 360, kit.mat('#2a2f3f', { metalness: 0.5, roughness: 0.35 }))) });
+    ui.add('vinyl', {
+      pos: [-120, -138, 0], spin: s.playing ? 2.4 : 0, sig: (s.title || '') + '|' + (s.artist || ''),
+      make: (kit) => {
+        const groove = kit.texture(330, 330, (g) => {
+          g.fillStyle = '#0d0d12'; g.fillRect(0, 0, 330, 330);
+          g.strokeStyle = 'rgba(255,255,255,.09)'; g.lineWidth = 1.5;
+          for (let r = 72; r < 160; r += 7) { g.beginPath(); g.arc(165, 165, r, 0, Math.PI * 2); g.stroke(); }
+          g.fillStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.moveTo(165, 165); g.arc(165, 165, 162, -0.5, 0.1); g.fill();
+          g.fillStyle = '#1ed760'; g.beginPath(); g.arc(165, 165, 62, 0, Math.PI * 2); g.fill();
+          kit.write(g, s.title || 'Spotify', 165, 145, { size: 15, weight: 700, color: '#06210f', max: 108 });
+          kit.write(g, s.artist || '', 165, 188, { size: 12, color: '#06210f', max: 100 });
+        });
+        const side = kit.mat('#0b0b10', { roughness: 0.3 }), top = kit.mat(0xffffff, { map: groove, roughness: 0.35 });
+        const disc = kit.solid(new kit.T.Mesh(new kit.T.CylinderGeometry(165, 165, 14, 64), [side, top, side]));
+        const pin = kit.cyl(6, 26, '#e5e7eb', { metalness: 0.8 }); pin.position.y = 14;
+        return kit.group(disc, pin);
+      },
+    });
+    // lengan jarum: makin jauh lagu berjalan, makin ke tengah piringan
+    ui.add('arm', {
+      pos: [140, -108, -130], rot: [0, -0.25 - k * 0.5, 0], sig: 'arm',
+      make: (kit) => {
+        const steel = { metalness: 0.85, roughness: 0.25 };
+        const base = kit.cyl(30, 40, '#9ca3af', steel); base.position.y = -18;
+        const bar = kit.box(12, 10, 190, kit.mat('#e5e7eb', steel)); bar.position.z = 90;
+        const headshell = kit.box(30, 18, 40, kit.mat('#111827')); headshell.position.set(0, -6, 190);
+        return kit.group(base, bar, headshell);
+      },
+    });
+    const press = (id, x, label, cmd, color) => ui.button(id, { x, y: -138, z: 110, w: 76, h: 64, d: 28, label, color, size: 24, rot: FLAT, onClick: () => M.cmd(cmd) });
+    if (!s.none) {
+      press('mu-prev', 105, '◀◀', 'prev');
+      press('mu-play', 190, s.playing ? '❚❚' : '▶', 'toggle', '#15803d');
+      press('mu-next', 275, '▶▶', 'next');
+    }
+    ui.button('mu-x', { x: 430, y: 305, w: 110, h: 46, label: '✕ Tutup', size: 21, color: '#7f1d1d', onClick: () => ui.close() });
+    if (s.none) {
+      ui.label('mu-none', 'Spotify tidak terdeteksi', { x: 0, y: 130, w: 600, h: 70, d: 24, size: 34, weight: 700 });
+      ui.label('mu-hint', 'Buka aplikasi Spotify dan putar sebuah lagu.', { x: 0, y: 55, w: 600, h: 40, size: 21, color: '#94a3b8' });
+      return;
+    }
+    ui.label('mu-title', s.title, { x: -40, y: 305, w: 700, h: 52, d: 26, size: 28, weight: 700, bg: '#14532d' });
+    ui.label('mu-artist', s.artist, { x: -40, y: 254, w: 520, h: 34, size: 21, color: '#86efac' });
+    ui.slider('mu-seek', {
+      x: 0, y: -185, z: 215, w: 520, value: k, color: '#1ed760',
+      onChange: (v) => { if (M.s.dur) { M.seeking = true; drag = v * M.s.dur; } },
+      onEnd: (v) => { M.seeking = false; M.seek(v * M.s.dur); },
+    });
+    ui.label('mu-at', fmt(at), { x: -305, y: -185, z: 215, w: 66, h: 30, size: 17 });
+    ui.label('mu-dur', fmt(s.dur || 0), { x: 305, y: -185, z: 215, w: 66, h: 30, size: 17 });
+
+    // lirik: kartu berdiri yang berputar seperti drum
+    const ls = M.lines(), i = M.idx;
+    if (!ls.length) { ui.label('mu-nolyr', M.lyr.state === 'loading' ? 'Mencari lirik…' : 'Lirik tidak ditemukan', { x: 0, y: 90, z: -120, w: 520, h: 60, size: 24, color: '#8f9ab8' }); return; }
+    [-2, -1, 0, 1, 2].forEach((d) => {
+      const n = Math.max(0, i) + d;
+      if (ls[n] === undefined) return;
+      const main = d === 0;
+      ui.label('mu-l' + n, ls[n] || '♪', {
+        x: 0, y: 70 - d * 62 - Math.sign(d) * 8, z: -60 - Math.abs(d) * 60, from: [0, -60, -200], rot: [d * 0.38, 0, 0],
+        w: main ? 800 : 700 - Math.abs(d) * 60, h: main ? 68 : 50, d: main ? 30 : 16, size: main ? 30 : 22,
+        bg: main ? '#f4efe2' : '#1d2233', color: main ? '#14281c' : Math.abs(d) === 1 ? '#cbd5e1' : '#7c859f',
+      });
+    });
+  };
+
   /* ---------- panel ---------- */
   const el = h('div', { class: 'cust mu' });
   const title = h('div', { class: 'mu-t' }), artist = h('div', { class: 'mu-a' });

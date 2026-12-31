@@ -99,6 +99,23 @@ ipcMain.handle('win:capture', async (e) => {
   return 'data:image/jpeg;base64,' + img.resize({ width: 768, quality: 'good' }).toJPEG(70).toString('base64');
 });
 ipcMain.on('br:active', (_e, id) => { activeTab = id; });
+// kamera game nyala: webcam asli tidak boleh dibuka tab browser, termasuk dari iframe
+let vcamOn = true;
+ipcMain.on('vcam:on', (_e, on) => { vcamOn = !!on; });
+// kamera virtual sistem (dipakai Chrome/Zoom di luar game); hanya dashboard yang boleh mengaturnya
+const camsys = require('./camsys').create();
+let camOn = false;
+const onlyDash = (e) => { if (!dashWin || e.sender !== dashWin.webContents) throw new Error('Ditolak'); };
+function setCam(on) {
+  camOn = !!on;
+  if (!camOn) camsys.stop();
+  if (!camOn && !voiceRoom && dashWin && !dashWin.isDestroyed() && !dashWin.isVisible()) { quitting = true; app.quit(); }
+}
+ipcMain.handle('cam:status', (e) => { onlyDash(e); return camsys.status(); });
+ipcMain.handle('cam:install', (e) => { onlyDash(e); return camsys.install(); });
+ipcMain.handle('cam:uninstall', (e) => { onlyDash(e); return camsys.uninstall(); });
+ipcMain.handle('cam:on', (e, on) => { onlyDash(e); setCam(on); });
+ipcMain.handle('cam:frame', (e, buf) => { onlyDash(e); return camOn && camsys.send(Buffer.from(buf)); });
 // streaming TV ke tamu: hanya webview TV milik jendela peminta yang boleh ditangkap
 ipcMain.handle('tv:sourceId', (e, id) => {
   const wc = webContents.fromId(id);
@@ -112,6 +129,23 @@ ipcMain.handle('screen:sources', async (e) => {
   const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
   return list.map((s) => ({ id: s.id, name: s.name }));
 });
+// bioskop butuh suara PC: pilihan host disimpan, lalu diberikan saat dashboard memanggil getDisplayMedia.
+// Mengembalikan true bila yang dipilih jendela aplikasi ini sendiri.
+let pickedScreen = null;
+ipcMain.handle('screen:pick', (e, id) => {
+  if (!dashWin || e.sender !== dashWin.webContents) return false;
+  pickedScreen = String(id);
+  return pickedScreen.split(':')[1] === dashWin.getMediaSourceId().split(':')[1] && pickedScreen.startsWith('window:');
+});
+const giveScreen = async (req, cb) => {
+  const id = pickedScreen; pickedScreen = null;
+  try {
+    const src = id && (await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })).find((s) => s.id === id);
+    if (!src) return cb(null);
+    // suara sistem (loopback) hanya didukung Electron di Windows
+    cb(process.platform === 'win32' && req.audioRequested ? { video: src, audio: 'loopback' } : { video: src });
+  } catch { cb(null); }
+};
 
 // log diagnosa multiplayer (userData/dd-mp.log, dikosongkan tiap aplikasi dibuka)
 let mpLog = null;
@@ -226,6 +260,12 @@ ipcMain.on('term:resize', (_e, id, c, r) => { try { terms.get(id)?.resize(c, r);
 ipcMain.on('term:kill', (_e, id) => { try { terms.get(id)?.kill(); } catch {} terms.delete(id); });
 
 /* ---------- musik (Spotify desktop lewat kontrol media OS) ---------- */
+const google = require('./google');
+const fromDash = (e) => { if (!dashWin || e.sender !== dashWin.webContents) throw new Error('Tidak diizinkan'); };
+ipcMain.handle('google:auth', (e, url) => { fromDash(e); return google.authorize(url, (u) => shell.openExternal(u)); });
+ipcMain.handle('google:http', (e, url, opts) => { fromDash(e); return google.request(net.fetch, url, opts); });
+const gh = require('./gh');
+ipcMain.handle('gh:api', (e, p) => { fromDash(e); return gh.api(p); });
 const media = require('./media');
 ipcMain.handle('media:state', () => media.state());
 ipcMain.handle('media:cmd', (_e, c) => media.command(c));
@@ -271,6 +311,8 @@ app.on('web-contents-created', (_e, wc) => {
     return;
   }
   guests.set(wc.id, wc);
+  // Google Meet/login menolak UA yang menyebut Electron
+  wc.setUserAgent(wc.getUserAgent().replace(/ (Electron|frasydi[\w-]*)\/\S+/gi, ''));
   wc.setWindowOpenHandler(({ url }) => { dashWin?.webContents.send('br:newtab', url); return { action: 'deny' }; });
   wc.on('before-input-event', (ev, input) => {
     if (input.type !== 'keyDown') return;
@@ -295,13 +337,13 @@ function showDash() { if (!dashWin || dashWin.isDestroyed()) return; dashWin.sho
 function makeTray() {
   if (tray) return;
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 16, height: 16 }));
-  tray.setToolTip('Frasydi Desk: voice room aktif di latar belakang');
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Buka Frasydi Desk', click: showDash }, { type: 'separator' }, { label: 'Keluar dari room & tutup', click: () => { quitting = true; app.quit(); } }]));
+  tray.setToolTip('Frasydi Desk: aktif di latar belakang (voice room / kamera game)');
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Buka Frasydi Desk', click: showDash }, { type: 'separator' }, { label: 'Tutup aplikasi', click: () => { quitting = true; app.quit(); } }]));
   tray.on('click', showDash);
 }
 ipcMain.on('voice:room', (_e, on) => {
   voiceRoom = !!on;
-  if (!voiceRoom && dashWin && !dashWin.isDestroyed() && !dashWin.isVisible()) { quitting = true; app.quit(); }
+  if (!voiceRoom && !camOn && dashWin && !dashWin.isDestroyed() && !dashWin.isVisible()) { quitting = true; app.quit(); }
 });
 app.on('before-quit', () => { quitting = true; });
 
@@ -330,7 +372,10 @@ function createWindows() {
   });
   dashWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   dashWin.loadURL('fdesk://app/dashboard.html');
-  dashWin.on('close', (e) => { if (quitting || !voiceRoom) return; e.preventDefault(); dashWin.hide(); makeTray(); });
+  dashWin.on('close', (e) => { if (quitting || !(voiceRoom || camOn)) return; e.preventDefault(); dashWin.hide(); makeTray(); });
+  // halaman dimuat ulang / mati: state kamera di renderer hilang, lepas juga di sini
+  dashWin.webContents.on('did-start-navigation', (e, _url, inPlace, isMain) => { if ((e.isMainFrame ?? isMain) && !(e.isSameDocument ?? inPlace)) setCam(false); });
+  dashWin.webContents.on('render-process-gone', () => setCam(false));
   dashWin.on('closed', () => { if (bgWin && !bgWin.isDestroyed()) bgWin.destroy(); app.quit(); });
 }
 
@@ -351,6 +396,10 @@ app.whenReady().then(() => {
   const okPerm = (wc, p) => p === 'media' || p === 'audioCapture' || p === 'pointerLock' || (p === 'display-capture' && !!dashWin && wc === dashWin.webContents);
   session.defaultSession.setPermissionRequestHandler((wc, p, cb) => cb(okPerm(wc, p)));
   session.defaultSession.setPermissionCheckHandler((wc, p) => okPerm(wc, p));
+  session.defaultSession.setDisplayMediaRequestHandler(giveScreen);
+  const browse = session.fromPartition(PART);
+  browse.setPermissionRequestHandler((_wc, p, cb, details) => cb(!(vcamOn && p === 'media' && (details.mediaTypes || []).includes('video'))));
+  browse.setPermissionCheckHandler((_wc, p, _origin, details) => !(vcamOn && p === 'media' && details && details.mediaType === 'video'));
   if (process.platform === 'darwin') require('electron').systemPreferences.askForMediaAccess('microphone').catch(() => {});
   storeFile = path.join(app.getPath('userData'), 'storage.json');
   loadStore();

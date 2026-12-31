@@ -22,7 +22,7 @@
   (document.head || document.documentElement).append(el('style', {}, css));
 
   let ctx = null, ice = [], me = null, micTrack = null, micStream = null, speaking = false, holdUntil = 0, busy = false;
-  let analyser = null, anSrc = null, buf = null;
+  let analyser = null, anSrc = null, buf = null, myLip = null;
   const peers = new Map(), heard = new Map();
   let targets = null;
   const allowed = (id) => targets === null || targets.includes(id);
@@ -69,7 +69,7 @@
     micTrack = micStream.getAudioTracks()[0];
     micTrack.addEventListener('ended', () => disableMic(true));
     peers.forEach(feed);
-    if (c) { anSrc = c.createMediaStreamSource(micStream); analyser = c.createAnalyser(); analyser.fftSize = 512; buf = new Uint8Array(analyser.fftSize); anSrc.connect(analyser); }
+    if (c) { anSrc = c.createMediaStreamSource(micStream); analyser = c.createAnalyser(); analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0.3; buf = new Uint8Array(analyser.fftSize); anSrc.connect(analyser); }
     setBtn('live', 'Mic aktif'); sendWs({ t: 'mute', on: false }); log('ok', 'Mic menyala');
   }
   function disableMic(lost) {
@@ -77,7 +77,7 @@
     micStream = null; micTrack = null;
     peers.forEach(feed);
     if (anSrc) { try { anSrc.disconnect(); } catch { /* abaikan */ } }
-    anSrc = analyser = buf = null;
+    anSrc = analyser = buf = myLip = null;
     if (speaking) { speaking = false; sendWs({ t: 'speaking', on: false, level: 0 }); }
     btn.classList.remove('talk'); setBtn('off', lost ? 'Mic terputus' : 'Mic mati'); sendWs({ t: 'mute', on: true }); log('info', lost ? 'Mic terputus' : 'Mic dimatikan');
   }
@@ -176,6 +176,32 @@
   }
   setInterval(place, 100);
 
+  /* ---------- gerak mulut ---------- */
+  let wave = null, spec = null;
+  function listen(an, lip, now) {
+    if (!wave || wave.length !== an.fftSize) { wave = new Float32Array(an.fftSize); spec = new Float32Array(an.frequencyBinCount); }
+    an.getFloatTimeDomainData(wave); an.getFloatFrequencyData(spec);
+    let s = 0; for (let i = 0; i < wave.length; i++) s += wave[i] * wave[i];
+    return lip(Math.min(1, Math.sqrt(s / wave.length) * 4), spec, ctx.sampleRate, now);
+  }
+  // id null = diriku; talking = status `speaking` pemain lain
+  function viseme(id, talking) {
+    const L = window.DDLip; if (!L) return null;
+    const now = performance.now();
+    if (id == null) return analyser && canSpeak(me) ? listen(analyser, myLip || (myLip = L.createLip()), now) : null;
+    const P = peers.get(id);
+    let v = null;
+    if (P && P.src) {
+      if (!P.an) { P.an = ctx.createAnalyser(); P.an.fftSize = 1024; P.an.smoothingTimeConstant = 0.3; P.src.connect(P.an); P.lip = L.createLip(); }
+      v = listen(P.an, P.lip, now);
+      if (v.on) P.heardAt = now;
+    }
+    if (!talking) { if (P) P.talkAt = 0; return v; }
+    if (P && !P.talkAt) P.talkAt = now;
+    const silent = !P || (now - P.talkAt > 400 && now - (P.heardAt || 0) > 800);
+    return silent ? L.procedural(now, String(id).length) : v;
+  }
+
   /* ---------- tombol V ---------- */
   addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() !== 'v' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -233,6 +259,7 @@
       (players || []).forEach((p) => { if (p.id !== me) offerTo(p.id); });
     },
     rtc: onRtc,
+    viseme,
     leave(id) { closePeer(id); heard.delete(id); setTimeout(renderPanel, 0); },
     join() { if (targets) sendTalk(); renderPanel(); },
     talk(id, to) {

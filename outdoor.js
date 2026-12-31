@@ -13,7 +13,16 @@
     [19.5, 0x050718, 0x1c1f40, [0.34, 0.4, 0.66], 1],
     [24, 0x050718, 0x1c1f40, [0.34, 0.4, 0.66], 1],
   ];
-  const MODES = [['Otomatis', null], ['Pagi', 7.6], ['Siang', 12], ['Sore', 17.8], ['Malam', 21]];
+  const MODES = [['Waktu sekarang', null], ['Pagi', 7.6], ['Siang', 12], ['Sore', 17.8], ['Malam', 21]];
+  // pilihan tersimpan: auto = ikut jam & cuaca asli; selain itu jam dan cuaca diatur sendiri
+  function skySelection(saved) {
+    const o = saved && typeof saved === 'object' ? saved : {};
+    const old = !o.sky && MODES[o.mode | 0];
+    const sky = o.sky || (old && old[1] !== null ? { auto: false, hour: old[1] } : {});
+    const hour = Number(sky.hour);
+    return { auto: sky.auto !== false, hour: hour >= 0 && hour < 24 ? hour : 12, kind: typeof sky.kind === 'string' ? sky.kind : 'cerah' };
+  }
+  const hhmm = (h) => String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.round((h % 1) * 60)).padStart(2, '0');
   const mix = (a, b, t) => a + (b - a) * t;
   const mixHex = (a, b, t) => [16, 8, 0].reduce((n, s) => n | (Math.round(mix((a >> s) & 255, (b >> s) & 255, t)) << s), 0);
 
@@ -23,6 +32,17 @@
     while (i < KEYS.length - 2 && h >= KEYS[i + 1][0]) i++;
     const a = KEYS[i], b = KEYS[i + 1], t = (h - a[0]) / (b[0] - a[0]);
     return { top: mixHex(a[1], b[1], t), horizon: mixHex(a[2], b[2], t), tint: a[3].map((v, k) => mix(v, b[3][k], t)), night: mix(a[4], b[4], t) };
+  }
+
+  // langit mendung: warna ditarik ke kelabu, benda luar sedikit lebih gelap
+  function overcast(state, cloud) {
+    if (!cloud) return state;
+    const grey = (n) => {
+      const l = Math.round((((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) * 0.85);
+      return mixHex(n, (l << 16) | (l << 8) | Math.min(255, l + 8), cloud);
+    };
+    const avg = (state.tint[0] + state.tint[1] + state.tint[2]) / 3;
+    return { top: grey(state.top), horizon: grey(state.horizon), tint: state.tint.map((v) => mix(v, avg, cloud * 0.6) * (1 - 0.25 * cloud)), night: state.night };
   }
 
   /* ---------- jalur NPC: keliling persegi { x, z0, z1 } ---------- */
@@ -91,7 +111,7 @@
   }
 
   /* ---------- pembuatan dunia luar ----------
-     opts: { scene, sky, mat, canvasTex, bake, solids, discs, extra: [material/objek luar], free(x,z), FX, FZ, GX } */
+     opts: { scene, sky, mat, canvasTex, bake, solids, discs, extra: [material/objek luar], free(x,z), roofed(x,z), FX, FZ, GX } */
   function create(T, opts) {
     const { scene, sky, mat, canvasTex, bake, solids, discs, free, FX, FZ, GX } = opts;
     const rand = rng(20240), root = new T.Group(); scene.add(root);
@@ -325,43 +345,57 @@
     grass.forEach((_, i) => drawGrass(i)); rocks.forEach((_, i) => drawRock(i));
 
     /* ----- NPC latar (tanpa tabrakan dan interaksi) ----- */
-    const COUNT = 36;
-    const limb = (w, h, d) => new T.BoxGeometry(w, h, d).translate(0, -h / 2, 0); // poros di ujung atas
-    const torso = instanced(new T.CapsuleGeometry(0.2, 0.34, 3, 8), white, COUNT);
-    const head = instanced(new T.SphereGeometry(0.16, 10, 8), white, COUNT);
-    const hair = instanced(new T.SphereGeometry(0.175, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), white, COUNT);
-    const legs = instanced(limb(0.14, 0.74, 0.16), white, COUNT * 2);
-    const arms = instanced(limb(0.09, 0.6, 0.1), white, COUNT * 2);
-    const SHIRT = [0xef4444, 0x3b82f6, 0x22c55e, 0xf59e0b, 0xa855f7, 0xec4899, 0x14b8a6, 0xe5e7eb];
-    const PANTS = [0x1f2937, 0x374151, 0x1e3a5f, 0x5b4636], SKIN = [0xf2c9a0, 0xd9a577, 0xb57a50, 0x8d5a3a], HAIRC = [0x1a1110, 0x3b2314, 0x6b4a2b, 0x111111];
+    const COUNT = 36, looks = rng(3636);
     const npcs = Array.from({ length: COUNT }, (_, i) => {
       const path = i < 22 ? WALKS[i % 2] : FAR_WALK;
-      torso.setColorAt(i, color.setHex(SHIRT[i % SHIRT.length])); head.setColorAt(i, color.setHex(SKIN[i % SKIN.length])); hair.setColorAt(i, color.setHex(HAIRC[(i * 3) % HAIRC.length]));
-      for (const k of [0, 1]) { legs.setColorAt(i * 2 + k, color.setHex(PANTS[i % PANTS.length])); arms.setColorAt(i * 2 + k, color.setHex(SKIN[i % SKIN.length])); }
-      return { path, s: rand() * perimeter(path), dir: rand() < 0.5 ? -1 : 1, v: 0.8 + rand() * 0.7, h: 0.9 + rand() * 0.18, long: i % 3 === 0, step: rand() * 6 };
+      // karakter yang sama dengan pemain, hanya diacak
+      const body = window.DDAvatar.crowd(T, window.DDAvatar.random(looks));
+      root.add(body.mesh);
+      return { path, body, s: rand() * perimeter(path), dir: rand() < 0.5 ? -1 : 1, v: 0.8 + rand() * 0.7, h: 0.9 + rand() * 0.18, step: rand() * 6 };
     });
-    const base = new T.Matrix4(), local = new T.Matrix4(), rot = new T.Matrix4(), scl = new T.Matrix4(), out = new T.Matrix4();
-    const part = (m, i, x, y, z, swing, sy) => {
-      local.makeTranslation(x, y, z).multiply(rot.makeRotationX(swing)).multiply(scl.makeScale(1, sy || 1, 1));
-      m.setMatrixAt(i, out.multiplyMatrices(base, local));
-    };
+    // payung semua NPC dalam satu draw call: tudung memakai warna acak, tangkainya gelap
+    const umbrellaGeo = (() => {
+      const top = new T.Vector3(0.04, 2.24, -0.1), grip = new T.Vector3(0.26, 1.2, -0.5), axis = top.clone().sub(grip);
+      const canopy = new T.ConeGeometry(0.72, 0.28, 10, 1, true).translate(0.04, 2.14, -0.1);
+      const shaft = new T.CylinderGeometry(0.016, 0.016, axis.length(), 5)
+        .applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), axis.clone().normalize()))
+        .translate((top.x + grip.x) / 2, (top.y + grip.y) / 2, (top.z + grip.z) / 2);
+      const pos = [], nor = [], col = [];
+      [[canopy, 1], [shaft, 0.12]].forEach(([part, shade]) => {
+        const g = part.toNonIndexed();
+        pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array);
+        for (let i = 0; i < g.attributes.position.count; i++) col.push(shade, shade, shade);
+        part.dispose(); g.dispose();
+      });
+      const geo = new T.BufferGeometry();
+      [['position', pos], ['normal', nor], ['color', col]].forEach(([name, data]) => geo.setAttribute(name, new T.Float32BufferAttribute(data, 3)));
+      return geo;
+    })();
+    const umbrellas = instanced(umbrellaGeo, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: T.DoubleSide }), COUNT);
+    const umbrellaColors = [0xd93a3a, 0x2f6fd6, 0x2e9e5b, 0xf2b63c, 0x7a4fc4, 0xe86aa6, 0x2b2f38, 0x1fa3b5];
+    npcs.forEach((_, i) => umbrellas.setColorAt(i, new T.Color(umbrellaColors[i * 3 % umbrellaColors.length])));
+    umbrellas.visible = false;
+    const noUmbrella = new T.Matrix4().makeScale(0, 0, 0);
     function walkNpcs(dt, night) {
-      const active = night > 0.6 ? COUNT / 2 : COUNT;
+      const active = night > 0.6 ? COUNT / 2 : COUNT, wet = !!weather && weather.rain > 0;
+      umbrellas.visible = wet;
       npcs.forEach((n, i) => {
         n.s += n.dir * n.v * dt; n.step += dt * n.v * 4.6;
-        const q = rectPoint(n.path, n.s), show = i < active ? n.h : 0;
-        base.makeRotationY(Math.atan2(-q.dx * n.dir, -q.dz * n.dir)).setPosition(q.x, 0, q.z).multiply(scl.makeScale(show, show, show));
-        const sw = Math.sin(n.step) * 0.55;
-        part(torso, i, 0, 1.1, 0, 0);
-        part(head, i, 0, 1.62, 0, 0);
-        part(hair, i, 0, n.long ? 1.62 : 1.65, n.long ? 0.04 : 0.015, -0.25, n.long ? 1.35 : 1);
+        const { mesh, legs, arms } = n.body;
+        mesh.visible = i < active;
+        if (!mesh.visible) { umbrellas.setMatrixAt(i, noUmbrella); return; }
+        const q = rectPoint(n.path, n.s), sw = Math.sin(n.step) * 0.55;
+        mesh.position.set(q.x, 0, q.z); mesh.rotation.y = Math.atan2(-q.dx * n.dir, -q.dz * n.dir); mesh.scale.setScalar(n.h);
         for (const k of [0, 1]) {
           const side = k ? 1 : -1;
-          part(legs, i * 2 + k, side * 0.1, 0.78, 0, sw * side);
-          part(arms, i * 2 + k, side * 0.27, 1.36, 0, -sw * side * 0.8);
+          legs[k].rotation.x = sw * side; arms[k].rotation.x = -sw * side * 0.8;
+        }
+        if (wet) {
+          arms[arms[0].position.x > arms[1].position.x ? 0 : 1].rotation.x = 1.25;
+          mesh.updateMatrix(); umbrellas.setMatrixAt(i, mesh.matrix);
         }
       });
-      for (const m of [torso, head, hair, legs, arms]) m.instanceMatrix.needsUpdate = true;
+      if (wet) umbrellas.instanceMatrix.needsUpdate = true;
     }
 
     bake(T, still, { deep: true });
@@ -377,6 +411,49 @@
     const starM = new T.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, depthWrite: false, opacity: 0 });
     const stars = new T.Points(starG, starM); stars.frustumCulled = false; heaven.add(stars);
 
+    /* ----- hujan & salju: satu draw call, seluruh lapisan digeser turun (tanpa update per tetes) -----
+       Tiap tetes punya salinan setinggi H di atasnya sehingga gerakannya berulang mulus. */
+    const H = 9, AREA = 34, roofed = opts.roofed || (() => false);
+    function precip(total, length, material, speed) {
+      const r = rng(777 + total), size = length ? 2 : 1;
+      const drops = Array.from({ length: total }, () => [(r() * 2 - 1) * AREA, r() * H, (r() * 2 - 1) * AREA]);
+      const geo = new T.BufferGeometry();
+      const attr = new T.BufferAttribute(new Float32Array(total * size * 6), 3);
+      geo.setAttribute('position', attr);
+      const mesh = length ? new T.LineSegments(geo, material) : new T.Points(geo, material);
+      mesh.frustumCulled = false; mesh.visible = false; root.add(mesh);
+      let amount = 0, sig = '', fall = 0;
+      // tetes di atas ruangan dibuang supaya tidak hujan di dalam rumah
+      const fit = () => {
+        const n = Math.round(total * amount);
+        let at = 0, kept = 0, hash = 0;
+        for (let i = 0; i < n; i++) {
+          const [x, y, z] = drops[i];
+          if (roofed(x, z)) continue;
+          kept++; hash = (hash + i * i) % 1000003;
+          for (const lift of [0, H]) {
+            attr.array.set([x, y + lift, z], at); at += 3;
+            if (length) { attr.array.set([x + length * 0.12, y + lift + length, z], at); at += 3; }
+          }
+        }
+        const next = kept + ':' + hash;
+        if (next === sig) return;
+        sig = next; geo.setDrawRange(0, at / 3); attr.needsUpdate = true;
+      };
+      return {
+        set(a) { amount = a; mesh.visible = a > 0; if (a > 0) fit(); },
+        fit() { if (amount > 0) fit(); },
+        update(dt, t) {
+          if (!amount) return;
+          fall = (fall + dt * speed) % H;
+          mesh.position.set(length ? 0 : Math.sin(t * 0.8) * 0.35, -fall, 0);
+        },
+      };
+    }
+    const rain = precip(2600, 0.42, new T.LineBasicMaterial({ color: 0xb8cbe8, transparent: true, opacity: 0.45, depthWrite: false }), 11);
+    const snow = precip(2200, 0, new T.PointsMaterial({ color: 0xffffff, size: 0.07, transparent: true, opacity: 0.85, depthWrite: false }), 1.1);
+    let weather = null, age = 0;
+
     /* ----- pewarnaan menurut waktu: hanya benda luar, jadi interior tidak ikut gelap ----- */
     const tinted = new Set();
     const collect = (o) => {
@@ -389,16 +466,21 @@
     /* ----- antarmuka ----- */
     const store = (() => { try { return JSON.parse(localStorage.getItem('ddYard')) || {}; } catch (e) { return {}; } })();
     const bag = { grass: store.grass | 0, rocks: store.rocks | 0 };
-    let mode = (store.mode | 0) % MODES.length, state = null, hudTxt = '', skyAt = 0, fitAt = 0, outside = false;
-    const persist = () => { try { localStorage.setItem('ddYard', JSON.stringify({ grass: bag.grass, rocks: bag.rocks, mode })); } catch (e) { /* penyimpanan penuh */ } };
+    let sel = skySelection(store), state = null, hudTxt = '', skyAt = 0, fitAt = 0, outside = false, real = null;
+    const persist = () => { try { localStorage.setItem('ddYard', JSON.stringify({ grass: bag.grass, rocks: bag.rocks, sky: sel })); } catch (e) { /* penyimpanan penuh */ } };
+    const applySky = () => {
+      weather = sel.auto ? real : window.DDWeather.look(sel.kind);
+      rain.set(weather ? weather.rain : 0); snow.set(weather ? weather.snow : 0); skyAt = 0;
+    };
     const hud = document.createElement('div'); hud.className = 'yhud'; document.body.append(hud);
     const ents = [{ yard: 'grass', name: 'Rumput panjang', label: 'Potong rumput' }, { yard: 'rock', name: 'Batu', label: 'Pungut batu' }];
     const clock = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
     const bg = new T.Color();
 
     function paint() {
-      const hour = MODES[mode][1];
-      const next = dayState(hour === null ? clock() : hour);
+      const hour = sel.auto ? null : sel.hour;
+      const cloud = weather ? weather.cloud : 0;
+      const next = overcast(dayState(hour === null ? clock() : hour), cloud);
       state = next;
       const hex = (n) => '#' + n.toString(16).padStart(6, '0');
       const gr = skyG.createLinearGradient(0, 0, 0, skyCanvas.height);
@@ -410,12 +492,15 @@
       cityMats.forEach((m) => { m.map = dark ? nightTex : dayTex; if (dark) m.color.setRGB(1, 1, 1); else m.color.setRGB(r * 0.6, g * 0.6, b * 0.6); });
       tinted.forEach((m) => { const c = m.userData.base; m.color.setRGB(c.r * r, c.g * g, c.b * b); });
       glass.emissiveIntensity = next.night * 0.9; lamp.emissiveIntensity = next.night * 2.2; glowM.opacity = next.night * 0.8;
-      starM.opacity = next.night; stars.visible = next.night > 0.05;
+      starM.opacity = next.night * (1 - cloud); stars.visible = next.night > 0.05 && cloud < 0.9;
+      orb.visible = cloud < 0.6;
       const moon = next.night > 0.5, h = hour === null ? clock() : hour;
       const a = (((h - (moon ? 18 : 6) + 24) % 24) / 12) * Math.PI;
       orb.position.set(-Math.cos(a) * 116, 20 + Math.max(0, Math.sin(a)) * 72, -101); orb.lookAt(0, 0, 0);
       orbM.color.setHex(moon ? 0xdbe4ff : 0xfff1a8); orb.scale.setScalar(moon ? 1 : 1.45);
     }
+
+    applySky();
 
     return {
       // dipanggil tiap frame; lounge = kamera berada di Ruang Bersama
@@ -423,17 +508,25 @@
         root.visible = !lounge;
         if (scene.fog) {
           if (lounge) { scene.fog.color.setHex(0x2a2545); scene.fog.near = 24; scene.fog.far = 60; }
-          else if (state) { scene.fog.color.copy(bg.setHex(state.horizon)); scene.fog.near = 40; scene.fog.far = 130; }
+          else if (state) {
+            // kabut cuaca hanya di luar, supaya ruangan tetap jernih
+            const thick = weather && !indoors ? weather.fog : 0;
+            scene.fog.color.copy(bg.setHex(state.horizon)); scene.fog.near = 40 - 34 * thick; scene.fog.far = 130 - 80 * thick;
+          }
         }
         outside = !lounge && !indoors;
-        const txt = outside ? [bag.grass, bag.rocks, MODES[mode][0] + ' (P)'].join('|') : '';
+        const label = sel.auto && weather ? weather.name + ' ' + weather.temp + '° · ' + weather.city : '';
+        const mode = sel.auto ? 'Waktu sekarang' : hhmm(sel.hour) + (weather ? ' · ' + weather.name : '');
+        const txt = outside ? [bag.grass, bag.rocks, mode + ' (P)', ...(label ? [label] : [])].join('|') : '';
         if (txt !== hudTxt) {
           hudTxt = txt; hud.classList.toggle('on', !!txt);
-          hud.replaceChildren(...(txt ? txt.split('|').flatMap((v, i) => DDIcon.label(['grass', 'rock', 'clock'][i], v + (i < 2 ? '\u2003' : ''))) : []));
+          const parts = txt ? txt.split('|') : [];
+          hud.replaceChildren(...parts.flatMap((v, i) => DDIcon.label(['grass', 'rock', 'clock', 'cloud'][i], v + (i < parts.length - 1 ? '\u2003' : ''))));
         }
         if (lounge) return;
         if ((skyAt -= dt) <= 0) { skyAt = 5; paint(); }
-        if ((fitAt -= dt) <= 0) { fitAt = 1; refit(); }
+        if ((fitAt -= dt) <= 0) { fitAt = 1; refit(); rain.fit(); snow.fit(); }
+        age += dt; rain.update(dt, age); snow.update(dt, age);
         heaven.position.set(camera.position.x, 0, camera.position.z);
         grass.forEach((q, i) => { if (q.gone > 0) { const was = grassHeight(q.gone); q.gone = Math.max(0, q.gone - dt); if (grassHeight(q.gone) !== was) drawGrass(i); } });
         rocks.forEach((q, i) => { if (q.gone > 0) { q.gone = Math.max(0, q.gone - dt); if (!q.gone) drawRock(i); } });
@@ -463,13 +556,25 @@
         persist();
         return true;
       },
-      cycleTime() { mode = (mode + 1) % MODES.length; skyAt = 0; persist(); return MODES[mode][0]; },
+      get rainLevel() { return weather ? weather.rain : 0; },
+      get storm() { return !!(weather && weather.storm); },
+      presets: MODES.slice(1),
+      sky: () => ({ ...sel }),
+      setSky(patch) { sel = skySelection({ sky: { ...sel, ...patch } }); persist(); applySky(); },
+      // dipakai photo mode: menggilir waktu sekarang → pagi → siang → sore → malam
+      cycleTime() {
+        const i = (sel.auto ? 0 : MODES.findIndex((m) => m[1] === sel.hour)) + 1, [name, hour] = MODES[i % MODES.length];
+        this.setSky(hour === null ? { auto: true } : { auto: false, hour });
+        return name;
+      },
+      // w: cuaca asli dari DDWeather ({ name, temp, city, cloud, fog, rain, snow }) atau null
+      setWeather(w) { real = w; applySky(); },
       // material yang warnanya diganti pemilik rumah (atap, tembok): catat warna dasarnya lagi
       rebase(list) { list.forEach((m) => { m.userData.base = m.color.clone(); }); skyAt = 0; },
     };
   }
 
-  const api = { create, dayState, rectPoint, perimeter, pickItem, cutAround, grassHeight, suburbHouses, skyline };
+  const api = { create, dayState, overcast, skySelection, rectPoint, perimeter, pickItem, cutAround, grassHeight, suburbHouses, skyline };
   if (typeof window !== 'undefined') window.DDOutdoor = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

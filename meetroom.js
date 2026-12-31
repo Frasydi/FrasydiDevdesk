@@ -9,6 +9,9 @@
     kelas: { h: 4.5, poly: [[-7, -5], [7, -5], [7, 5], [-7, 5]], plants: [[6.2, -4.2], [-6.2, 4.2], [6.2, 4.2]] },
     kuliah: { h: 5.2, poly: [[-5, -5], [5, -5], [7.5, 1.5], ...arcBack, [-7.5, 1.5]], plants: [[-4.6, -4.4], [4.6, -4.4], [-6, 2.8], [6, 2.8]] },
   };
+  // bioskop: bentuk & undakan sama dengan kuliah (kursinya sama di server)
+  ROOMS.bioskop = { ...ROOMS.kuliah, plants: [[-6, 2.8], [6, 2.8]] };
+  const tiered = (mode) => mode === 'kuliah' || mode === 'bioskop';
 
   // di dalam poligon dan berjarak minimal `margin` dari setiap dinding
   function inside(mode, x, z, margin = 0.45) {
@@ -26,14 +29,14 @@
   // undakan ruang kuliah: [jari-jari awal dari (0,-4.2), tinggi lantai]; satu baris kursi per tingkat
   const TIERS = [[3.55, 0.4], [4.75, 0.8], [5.95, 1.2]];
   function floorY(mode, x, z) {
-    if (mode !== 'kuliah') return 0;
+    if (!tiered(mode)) return 0;
     const r = Math.hypot(x, z + 4.2);
     return TIERS.reduce((y, [from, h]) => (r >= from ? h : y), 0);
   }
 
   // kursi siswa (kelas) / kursi auditorium (kuliah); sandaran di +z seperti kursi kantor
   function chair({ T, mesh, mat }, mode) {
-    const g = new T.Group(), kuliah = mode === 'kuliah';
+    const g = new T.Group(), kuliah = tiered(mode);
     const box = (w, h, d, m, p) => mesh(new T.BoxGeometry(w, h, d), m, p, g);
     const main = mat(kuliah ? 0x9f1d2f : 0xc08a52, { roughness: 0.75 }), metal = mat(0x2b2f3a, { metalness: 0.5, roughness: 0.4 });
     box(0.52, kuliah ? 0.1 : 0.06, 0.48, main, [0, 0.58, 0]);
@@ -52,8 +55,9 @@
     kelas: (g) => { for (let x = 0; x < 4; x++) for (let y = 0; y < 4; y++) { g.fillStyle = (x + y) % 2 ? '#d8d2c2' : '#c4bda9'; g.fillRect(x * 64, y * 64, 64, 64); } },
     kuliah: (g) => { g.fillStyle = '#33202c'; g.fillRect(0, 0, 256, 256); g.fillStyle = '#3f2835'; for (let i = 0; i < 260; i++) g.fillRect((i * 97) % 256, (i * 53) % 256, 3, 3); },
   };
-  const WALL = { rapat: 0x3b3358, kelas: 0xd9cfb4, kuliah: 0x4a2f24 };
-  const CEIL = { rapat: 0x2a2540, kelas: 0xe8e4da, kuliah: 0x1c1620 };
+  FLOOR.bioskop = FLOOR.kuliah;
+  const WALL = { rapat: 0x3b3358, kelas: 0xd9cfb4, kuliah: 0x4a2f24, bioskop: 0x1f1424 };
+  const CEIL = { rapat: 0x2a2540, kelas: 0xe8e4da, kuliah: 0x1c1620, bioskop: 0x0d0a12 };
 
   function build({ T, mesh, mat, canvasTex }, mode) {
     const room = ROOMS[mode] || ROOMS.rapat, { h, poly } = room, g = new T.Group();
@@ -99,8 +103,8 @@
       mesh(new T.CylinderGeometry(0.42, 0.42, 0.05, 32), mat(0xf8fafc), [6.96, 3.1, 0], g).rotation.z = PI / 2;
       box(0.02, 0.3, 0.035, mat(0x111318), [6.92, 3.22, 0]); box(0.02, 0.035, 0.22, mat(0x111318), [6.92, 3.1, -0.09]);
       [-3, 3].forEach((x) => box(2.4, 0.06, 0.3, glow(0xfff7e0), [x, h - 0.04, 0]));
-    } else if (mode === 'kuliah') {
-      flat(new T.CircleGeometry(4.6, 40, PI, PI), mat(0x8a6040, { roughness: 0.5 }), 0.012).position.z = -5;
+    } else if (tiered(mode)) {
+      if (mode === 'kuliah') flat(new T.CircleGeometry(4.6, 40, PI, PI), mat(0x8a6040, { roughness: 0.5 }), 0.012).position.z = -5;
       // undakan melengkung (makin ke belakang makin tinggi) dengan lampu di tepi tiap anak tangga
       const a0 = -PI / 2 - 1.9, a1 = -PI / 2 + 1.9;
       const step = [mat(0x3f2835, { roughness: 0.9 }), mat(0x6b4632, { roughness: 0.6 })];
@@ -109,8 +113,17 @@
         flat(new T.ExtrudeGeometry(s, { depth: y, bevelEnabled: false, curveSegments: 40 }), step, 0).position.z = -4.2;
         flat(new T.RingGeometry(from, from + 0.07, 64, 1, a0, a1 - a0), glow(0xfbbf77), y + 0.006).position.z = -4.2;
       });
-      [-4.2, 4.2].forEach((x) => { for (let i = 0; i < 4; i++) mesh(new T.CylinderGeometry(0.14, 0.17, 3.9, 12), mat(i % 2 ? 0x8f1d2c : 0xb02a3a, { roughness: 0.9 }), [x - 0.36 + i * 0.24, 1.95, -4.82], g); });
-      [-1.8, 1.8].forEach((x) => mesh(new T.SphereGeometry(0.14, 16, 10), glow(0xfff1c7), [x, h - 0.2, -2.5], g));
+      const curtain = mode === 'bioskop' ? 4.3 : 4.2;
+      [-curtain, curtain].forEach((x) => { for (let i = 0; i < 4; i++) mesh(new T.CylinderGeometry(0.14, 0.17, mode === 'bioskop' ? 4.9 : 3.9, 12), mat(i % 2 ? 0x8f1d2c : 0xb02a3a, { roughness: 0.9 }), [x - 0.36 + i * 0.24, mode === 'bioskop' ? 2.45 : 1.95, -4.82], g); });
+      if (mode === 'kuliah') [-1.8, 1.8].forEach((x) => mesh(new T.SphereGeometry(0.14, 16, 10), glow(0xfff1c7), [x, h - 0.2, -2.5], g));
+      else {
+        box(9.6, 0.28, 0.2, mat(0x8f1d2c, { roughness: 0.9 }), [0, h - 0.06, -4.84]);
+        box(0.36, 0.28, 0.5, mat(0x111318), [0, h - 0.3, 3.2]); mesh(new T.CircleGeometry(0.07, 16), glow(0xdbeafe), [0, h - 0.3, 2.94], g).rotation.y = PI;
+        [-4.75, 4.75].forEach((x) => plane(0.5, 0.18, glow(0x22c55e), [x, 0.5, -4.98]));
+        // gerobak popcorn di depan kanan
+        box(0.8, 0.8, 0.5, mat(0xb91c1c), [4.3, 0.4, -3.2]); box(0.74, 0.5, 0.44, mat(0xfde68a, { roughness: 0.9 }), [4.3, 1.05, -3.2]);
+        box(0.86, 0.14, 0.56, mat(0xb91c1c), [4.3, 1.37, -3.2]); box(0.6, 0.1, 0.02, glow(0xfff1c7), [4.3, 1.37, -2.91]);
+      }
     } else {
       [-1.4, 1.4].forEach((z) => { windowAt(-6, z, PI / 2, 0x1e3a8a); windowAt(6, z, -PI / 2, 0x1e3a8a); });
       flat(new T.CircleGeometry(3, 48), mat(0x2c2050, { roughness: 1 }), 0.01);

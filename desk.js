@@ -2,7 +2,7 @@
 (() => {
   if (!window.dd) return;
   const h = DD.h, store = typeof chrome !== 'undefined' && chrome.storage ? chrome.storage.local : null, KEY = 'pcs';
-  const BUILTIN = { browser: { name: 'Browser', icon: 'globe' }, studio: { name: 'Studio Kode', icon: 'code' }, ssh: { name: 'Termius', icon: 'terminal' } };
+  const BUILTIN = { browser: { name: 'Browser', icon: 'globe' }, studio: { name: 'Studio Kode', icon: 'code' }, ssh: { name: 'Termius', icon: 'terminal' }, utils: { name: 'Meja Utilitas', icon: 'bolt' }, camera: { name: 'Kamera Game', icon: 'camera' } };
   const PCS = {
     pc1: { title: 'Komputer', bg: 'linear-gradient(135deg,#0a1f1a,#0f3a34 55%,#14213d)' },
   };
@@ -117,5 +117,12 @@
   }
   Object.keys(PCS).forEach(makePc);
 
-  if (store) store.get(KEY).then((r) => { if (r[KEY] && typeof r[KEY] === 'object') { data = r[KEY]; if (data.pc2) { const m = data.pc1 || (data.pc1 = defaults()), ids = new Set(m.apps.map((x) => x.id)); (data.pc2.apps || []).forEach((x) => { if (!ids.has(x.id)) m.apps.push(x); }); delete data.pc2; save(); } if (!data._ssh) { data._ssh = 1; for (const k of Object.keys(PCS)) { const d = data[k]; if (d && Array.isArray(d.apps) && !d.apps.some((x) => x.app === 'ssh')) d.apps.push({ id: 'ssh', type: 'builtin', app: 'ssh' }); } save(); } } }).catch(() => {});
+  // aplikasi bawaan yang baru ditambahkan sekali ke desktop yang sudah tersimpan
+  function addOnce(app) {
+    if (data['_' + app]) return;
+    data['_' + app] = 1;
+    for (const k of Object.keys(PCS)) { const d = data[k]; if (d && Array.isArray(d.apps) && !d.apps.some((x) => x.app === app)) d.apps.push({ id: app, type: 'builtin', app }); }
+    save();
+  }
+  if (store) store.get(KEY).then((r) => { if (r[KEY] && typeof r[KEY] === 'object') { data = r[KEY]; if (data.pc2) { const m = data.pc1 || (data.pc1 = defaults()), ids = new Set(m.apps.map((x) => x.id)); (data.pc2.apps || []).forEach((x) => { if (!ids.has(x.id)) m.apps.push(x); }); delete data.pc2; save(); } addOnce('ssh'); addOnce('utils'); addOnce('camera'); } }).catch(() => {});
 })();

@@ -111,6 +111,14 @@ body.custom #panel .cust.mu.on{--fx:#1ed760;overflow:hidden}
 .br-tool b{font:600 13px system-ui,sans-serif}.br-tool span{font:11px ui-monospace,Consolas,monospace;color:#8f9ab8}
 .br-ti{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:color-mix(in srgb,var(--c) 22%,transparent);color:var(--c);margin-bottom:4px}.br-ti svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .br-tool:hover{background:color-mix(in srgb,var(--c) 20%,transparent)}
+.br-emo{display:flex;gap:4px}
+body.custom #panel .cust.cam.on{align-items:center}
+.cam-view{width:min(100%,640px);aspect-ratio:16/9;background:#05070d;border:1px solid #2c3550;border-radius:10px;flex:none}
+.cam-info{text-align:center;max-width:640px}
+.cam-row{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.cam button{background:rgba(10,14,24,.75);border:1px solid rgba(52,211,153,.45);border-radius:6px;color:#e6e8ee;padding:7px 14px;cursor:pointer}
+.cam button.on{background:#34d399;color:#04060c;font-weight:700}
+.cam button:disabled{opacity:.5;cursor:wait}
 .br-b.on{background:color-mix(in srgb,var(--fx) 28%,transparent);border-color:var(--fx)}
 .br-empty{position:absolute;inset:80px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#e6e8ee;pointer-events:none;font:14px ui-monospace,Consolas,monospace}
 .br-empty .big{font-size:56px;filter:drop-shadow(0 0 16px #34d399)}
@@ -144,6 +152,21 @@ body.custom #panel .cust.pc.on{padding:0;gap:0;overflow:hidden}
 .pc-row button{padding:7px 12px;border-radius:6px;background:#161b2b;border:1px solid #2c3550;color:#e6e8ee;cursor:pointer}
 .pc-row button.on{background:var(--fx);color:#04060c;font-weight:700}
 #pcBack{margin-right:8px;padding:4px 10px;border-radius:6px;cursor:pointer}
+
+/* Meja Utilitas */
+body.custom #panel .cust.utl.on{--fx:#fbbf24;overflow:hidden}
+.ut-tabs{display:flex;gap:6px;flex-wrap:wrap;flex:none}
+.utl button{background:rgba(10,14,24,.75);border:1px solid rgba(251,191,36,.4);border-radius:6px;color:#e6e8ee;padding:6px 11px;cursor:pointer;font:12px ui-monospace,Consolas,monospace}
+.utl button:hover{background:rgba(251,191,36,.2);border-color:var(--fx)}
+.utl button.on{background:var(--fx);color:#04060c;font-weight:700}
+.ut-body{flex:1;min-height:0;overflow:auto}
+.ut-tool{display:flex;flex-direction:column;gap:10px}
+.ut-row{display:flex;gap:6px;flex-wrap:wrap}
+.utl textarea,.utl input{padding:8px 10px;border-radius:6px;background:#0a0d16;border:1px solid #2c3550;color:#fff;font:13px ui-monospace,Consolas,monospace;min-width:0}
+.utl textarea{resize:vertical;flex:none}
+.ut-row input{flex:1}.ut-row input[type=number]{flex:0 0 90px}.ut-row input.ut-flags{flex:0 0 70px}
+.ut-out{margin:0;padding:10px 12px;min-height:60px;border-radius:6px;background:#05080f;border:1px solid #2c3550;color:#e6e8ee;font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;user-select:text}
+.ut-out.err{color:#fca5a5;border-color:#7f1d1d}
 
 /* Termius (SSH) */
 body.custom #panel .cust.ssh.on{flex-direction:row;padding:0;gap:0;overflow:hidden;--fx:#38bdf8}
