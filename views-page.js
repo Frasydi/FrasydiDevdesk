@@ -383,7 +383,7 @@
     el.append(h('div', { class: 'card' }, h('div', { class: 'bar' }, h('div', { style: { fontSize: '42px', fontWeight: 700, color: grade < 'C' ? 'var(--ok)' : grade === 'C' ? 'var(--warn)' : 'var(--bad)' } }, grade),
       h('div', {}, h('div', {}, h('b', {}, 'Skor ' + score + '/100'), h('span', { class: 'muted' }, ' · ' + pageUrl.href.slice(0, 90))), h('div', { class: 'chips' }, h('span', { class: 'badge bad' }, sevN('high') + ' tinggi'), h('span', { class: 'badge warn' }, sevN('med') + ' sedang'), h('span', { class: 'badge' }, sevN('low') + ' rendah'), h('span', { class: 'badge' }, sevN('info') + ' info')),
         h('div', { class: 'muted small' }, 'Sumber header: ' + (source || '-')))),
-      h('button', { onclick: () => DD.download('devdesk-security-report.md', ['# DevDesk Security Report', pageUrl.href, `Skor ${score}/100 (${grade})`, '', ...F.map((f) => `- **[${f.sev.toUpperCase()}] ${f.cat}** — ${f.title}${f.detail ? ' (' + f.detail.replace(/\n/g, ', ') + ')' : ''}`), '', '> Alat audit awal, bukan pengganti penetration testing.'].join('\n'), 'text/markdown') }, 'Export laporan (Markdown)')));
+      h('button', { onclick: () => DD.download('devdesk-security-report.md', ['# Frasydi Desk Security Report', pageUrl.href, `Skor ${score}/100 (${grade})`, '', ...F.map((f) => `- **[${f.sev.toUpperCase()}] ${f.cat}** — ${f.title}${f.detail ? ' (' + f.detail.replace(/\n/g, ', ') + ')' : ''}`), '', '> Alat audit awal, bukan pengganti penetration testing.'].join('\n'), 'text/markdown') }, 'Export laporan (Markdown)')));
     el.append(h('div', { class: 'muted small' }, 'Catatan: heuristik otomatis — bukan pengganti penetration testing.'));
     for (const sev of ['high', 'med', 'low', 'info']) {
       const items = F.filter((f) => f.sev === sev);

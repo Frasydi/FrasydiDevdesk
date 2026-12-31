@@ -1,5 +1,5 @@
 /* DevDesk dashboard core */
-const ICONS = {"watcher": "<path d=\"M4 12a8 8 0 0 1 16 0\"/><path d=\"M7.5 12a4.5 4.5 0 0 1 9 0\"/><circle cx=\"12\" cy=\"12\" r=\"1.3\"/><path d=\"M12 14v6\"/>", "observatory": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18\"/>", "explorer": "<path d=\"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>", "diff": "<circle cx=\"6\" cy=\"6\" r=\"2.5\"/><circle cx=\"6\" cy=\"18\" r=\"2.5\"/><circle cx=\"18\" cy=\"12\" r=\"2.5\"/><path d=\"M6 8.5v7M8.5 6H12a3 3 0 0 1 3 3v.5\"/>", "replay": "<path d=\"M4 4v6h6\"/><path d=\"M4.6 14a8 8 0 1 0 1.8-8.4L4 10\"/>", "perf": "<path d=\"M13 3 5 14h6l-1 7 8-11h-6z\"/>", "dom": "<rect x=\"3\" y=\"3\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"15\" y=\"10\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"15\" y=\"17\" width=\"6\" height=\"4\" rx=\"1\"/><path d=\"M6 8v10a1 1 0 0 0 1 1h8M6 12.5h9\"/>", "errors": "<path d=\"M12 3 2 20h20z\"/><path d=\"M12 10v4M12 17v.5\"/>", "state": "<ellipse cx=\"12\" cy=\"6\" rx=\"8\" ry=\"3\"/><path d=\"M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6\"/>", "nav": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m15.5 8.5-2 5-5 2 2-5z\"/>", "security": "<path d=\"M12 3 4 6v6c0 4.5 3.2 7.7 8 9 4.8-1.3 8-4.5 8-9V6z\"/><path d=\"m9 12 2 2 4-4\"/>", "stack": "<path d=\"m12 3 9 5-9 5-9-5z\"/><path d=\"m3 13 9 5 9-5M3 17.5l9 5 9-5\" opacity=\".6\"/>", "recorder": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"3.5\" fill=\"currentColor\"/>", "chaos": "<path d=\"M3 9h12a3 3 0 1 0-3-3M3 14h16a3 3 0 1 1-3 3M3 19h8\"/>"};
+const ICONS = {"watcher": "<path d=\"M4 12a8 8 0 0 1 16 0\"/><path d=\"M7.5 12a4.5 4.5 0 0 1 9 0\"/><circle cx=\"12\" cy=\"12\" r=\"1.3\"/><path d=\"M12 14v6\"/>", "observatory": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18\"/>", "explorer": "<path d=\"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>", "diff": "<circle cx=\"6\" cy=\"6\" r=\"2.5\"/><circle cx=\"6\" cy=\"18\" r=\"2.5\"/><circle cx=\"18\" cy=\"12\" r=\"2.5\"/><path d=\"M6 8.5v7M8.5 6H12a3 3 0 0 1 3 3v.5\"/>", "replay": "<path d=\"M4 4v6h6\"/><path d=\"M4.6 14a8 8 0 1 0 1.8-8.4L4 10\"/>", "perf": "<path d=\"M13 3 5 14h6l-1 7 8-11h-6z\"/>", "dom": "<rect x=\"3\" y=\"3\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"15\" y=\"10\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"15\" y=\"17\" width=\"6\" height=\"4\" rx=\"1\"/><path d=\"M6 8v10a1 1 0 0 0 1 1h8M6 12.5h9\"/>", "errors": "<path d=\"M12 3 2 20h20z\"/><path d=\"M12 10v4M12 17v.5\"/>", "state": "<ellipse cx=\"12\" cy=\"6\" rx=\"8\" ry=\"3\"/><path d=\"M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6\"/>", "nav": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m15.5 8.5-2 5-5 2 2-5z\"/>", "security": "<path d=\"M12 3 4 6v6c0 4.5 3.2 7.7 8 9 4.8-1.3 8-4.5 8-9V6z\"/><path d=\"m9 12 2 2 4-4\"/>", "stack": "<path d=\"m12 3 9 5-9 5-9-5z\"/><path d=\"m3 13 9 5 9-5M3 17.5l9 5 9-5\" opacity=\".6\"/>", "recorder": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"3.5\" fill=\"currentColor\"/>", "creds": "<circle cx=\"8\" cy=\"15\" r=\"4\"/><path d=\"m11 12 9-9M16 7l3 3M14 9l2 2\"/>", "chaos": "<path d=\"M3 9h12a3 3 0 1 0-3-3M3 14h16a3 3 0 1 1-3 3M3 19h8\"/>"};
 const icon = (id) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "ico"); s.innerHTML = ICONS[id] || '<circle cx="12" cy="12" r="2"/>'; return s; };
 const App = {
   tabId: null, views: [], cur: null, cleanup: [], params: {}, h: DD.h,
@@ -61,7 +61,7 @@ const App = {
     const sel = document.getElementById('target');
     const loadTabs = async () => {
       const all = (await chrome.tabs.query({})).filter((t) => /^https?:|^file:/.test(t.url || ''));
-      const keep = App.tabId;
+      const keep = window.ddActive ?? App.tabId;
       sel.textContent = '';
       all.forEach((t) => sel.append(DD.h('option', { value: t.id }, '#' + t.id + ' ' + (t.title || t.url).slice(0, 60))));
       if (keep != null && all.some((t) => t.id === keep)) sel.value = keep;
@@ -69,8 +69,9 @@ const App = {
       App.tabId = sel.value ? +sel.value : null;
     };
     await loadTabs();
-    sel.onchange = () => { App.tabId = +sel.value; App.refreshStatus(); App.open(App.cur.id); };
+    sel.onchange = () => { App.tabId = window.ddActive = +sel.value; App.refreshStatus(); if (App.cur) App.open(App.cur.id); };
     sel.onfocus = loadTabs;
+    addEventListener('dd:tabs', async (e) => { window.ddActive = e.detail.active; await loadTabs(); App.refreshStatus(); });
     document.getElementById('attach').onclick = async () => {
       if (App.tabId == null) return;
       const r = await App.msg({ t: App.attached ? 'detach' : 'attach', tabId: App.tabId });

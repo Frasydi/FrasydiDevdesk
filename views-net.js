@@ -275,7 +275,7 @@
     const reqs = await $.reqs(true);
     const eps = $.catalog(reqs);
     el.append(h('div', { class: 'bar' },
-      h('button', { class: 'primary', onclick: () => DD.download('devdesk-collection.postman_collection.json', JSON.stringify(postman(eps, 'DevDesk – ' + new Date().toLocaleString()), null, 2)) }, 'Export Postman v2.1'),
+      h('button', { class: 'primary', onclick: () => DD.download('devdesk-collection.postman_collection.json', JSON.stringify(postman(eps, 'Frasydi Desk – ' + new Date().toLocaleString()), null, 2)) }, 'Export Postman v2.1'),
       h('button', { onclick: () => DD.download('devdesk-catalog.json', JSON.stringify(eps.map((e) => ({ endpoint: e.key, calls: e.calls, statuses: e.statuses, query: Object.fromEntries(Object.entries(e.query).map(([k, v]) => [k, [...v].slice(0, 3)])), requestSchema: e.reqSchema && DD.toJsonSchema(e.reqSchema), responseSchema: e.respSchema && DD.toJsonSchema(e.respSchema) })), null, 2)) }, 'Export katalog + schema (JSON)'),
       h('span', { class: 'muted' }, `${eps.length} endpoint · ${reqs.filter($.isApi).length} call`)));
     if (!eps.length) { el.append($.empty('Belum ada API terdeteksi.')); return; }

@@ -62,7 +62,7 @@
       draw(s ? 99 : 2);
       if (s) tree.querySelectorAll('.jt-row').forEach((r) => { if (!r.querySelector('.jt-head') && !r.textContent.toLowerCase().includes(s)) r.style.display = 'none'; });
     } });
-    const bar = h('div', { class: 'ddj-bar' }, h('b', {}, 'DevDesk JSON'),
+    const bar = h('div', { class: 'ddj-bar' }, h('b', {}, 'Frasydi Desk JSON'),
       h('button', { onclick: () => draw(99) }, 'Expand'), h('button', { onclick: () => draw(0) }, 'Collapse'),
       h('button', { onclick: () => { const r = raw.style.display === 'none'; raw.style.display = r ? '' : 'none'; tree.style.display = r ? 'none' : ''; } }, 'Raw/Tree'),
       h('button', { onclick: () => DD.copy(JSON.stringify(data, null, 2)) }, 'Copy'), q);
@@ -115,7 +115,7 @@
           const mv = (m) => { n.x = Math.max(0, m.pageX - ox); n.y = Math.max(0, m.pageY - oy); el.style.left = n.x + 'px'; el.style.top = n.y + 'px'; };
           const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); saveNotes(); };
           addEventListener('pointermove', mv); addEventListener('pointerup', up);
-        } }, h('span', { title: 'ganti warna', onclick: () => { n.color = COLORS[(COLORS.indexOf(n.color) + 1) % COLORS.length]; el.style.background = n.color; saveNotes(); } }, '● DevDesk'),
+        } }, h('span', { title: 'ganti warna', onclick: () => { n.color = COLORS[(COLORS.indexOf(n.color) + 1) % COLORS.length]; el.style.background = n.color; saveNotes(); } }, '● Frasydi Desk'),
           h('span', { title: 'hapus', onclick: () => { notes = notes.filter((x) => x !== n); el.remove(); saveNotes(); } }, '\u00D7')), ta);
       shadow.append(el);
     }

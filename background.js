@@ -128,7 +128,7 @@ async function handlePaused(tabId, p) {
         const preflight = request.method === 'OPTIONS';
         return await cmd(tabId, 'Fetch.fulfillRequest', {
           requestId, responseCode: preflight ? 204 : +rule.status || 500, responseHeaders: headers,
-          body: preflight ? '' : b64(rule.body || '{"error":"DevDesk chaos"}'),
+          body: preflight ? '' : b64(rule.body || '{"error":"Frasydi Desk chaos"}'),
         });
       }
       return await pass();
@@ -334,6 +334,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
         await chrome.storage.local.set({ ['reqs:' + msg.tabId]: [] });
         return { ok: true };
       }
+      case 'cdp': return await cmd(msg.tabId, msg.method, msg.params);
       case 'evt': await handleEvt(msg, sender); return { ok: true };
       case 'get': await dbReady; return db[msg.k] || [];
       case 'clear': await dbReady; db[msg.k] = []; markDirty(msg.k); return { ok: true };
@@ -376,4 +377,31 @@ chrome.commands.onCommand.addListener(async (c) => {
   if (c !== 'add-sticky') return;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab) chrome.tabs.sendMessage(tab.id, { t: 'sticky:add' }).catch(() => {});
+});
+
+/* ---------- voice latar belakang (offscreen) ---------- */
+// Dashboard mengirim status room lewat port. Saat tab ditutup (port terputus) dan masih di room, buka offscreen.html
+// yang melanjutkan room + voice tanpa 3D. Dashboard yang dibuka lagi (voice-fg) menutupnya dan melanjutkan room.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'dd-voice') return;
+  port.onMessage.addListener((m) => { chrome.storage.session.set({ ddvoice: m.state || null }); });
+  port.onDisconnect.addListener(async () => {
+    const r = await chrome.storage.session.get('ddvoice');
+    if (!r.ddvoice) return;
+    const open = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+    if (open.length) return;
+    try { await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['USER_MEDIA', 'WEB_RTC'], justification: 'Menjaga voice chat room tetap aktif setelah tab ditutup' }); } catch {}
+  });
+});
+chrome.runtime.onMessage.addListener((msg, _s, send) => {
+  if (msg.t !== 'voice-fg') return;
+  (async () => {
+    const open = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+    if (!open.length) return send({ resume: null });
+    const r = await chrome.storage.session.get('ddvoice');
+    try { await chrome.offscreen.closeDocument(); } catch {}
+    await chrome.storage.session.remove('ddvoice');
+    send({ resume: r.ddvoice || null });
+  })();
+  return true;
 });

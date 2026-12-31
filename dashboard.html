@@ -1,24 +1,47 @@
 <!doctype html>
-<html lang="id"><head><meta charset="utf-8"><title>DevDesk</title><link rel="icon" href="icons/icon32.png"><link rel="stylesheet" href="dashboard.css"></head>
+<html lang="id"><head><meta charset="utf-8"><title>Frasydi Desk</title><link rel="icon" href="icons/icon32.png"><link rel="stylesheet" href="dashboard.css"><link rel="stylesheet" href="scene.css"><link rel="stylesheet" href="panels.css"></head>
 <body>
+<canvas id="gl"></canvas>
 <header>
-  <div class="brand"><img src="icons/icon48.png" alt=""><span>DevDesk</span></div>
+  <div class="brand"><img src="icons/icon48.png" alt=""><span>Frasydi Desk</span></div>
   <select id="target" title="Tab target"></select>
   <button id="attach">Attach</button>
   <button id="reload" title="Reload tab target agar request awal ikut tertangkap">Reload tab</button>
   <span id="status" class="pill">…</span>
   <span id="count" class="muted"></span>
   <span class="grow"></span>
-  <span id="msg" class="muted"></span>
+  <button id="closeS" class="sm" title="Esc">✕ Tutup</button>
+  <button id="mode3d" class="sm" title="Ganti antara ruangan 3D dan tampilan biasa">Tampilan biasa</button>
 </header>
-<nav id="nav"></nav>
-<main id="view"></main>
+<span id="msg"></span>
+<button id="snd" title="Suara (M)">🔊</button>
+<div id="cross"></div>
+<div id="hint"><span class="hk hm"><kbd>🖱️</kbd>Klik layar: kendalikan mouse</span><i></i><span class="hk"><kbd>W A S D</kbd>Jalan</span><span class="hk"><kbd>Shift</kbd>Lari</span><i></i><span class="hk"><kbd>E</kbd>Buka / duduk</span><span class="hk"><kbd>F</kbd>HP chat</span><span class="hk"><kbd>G</kbd>Emot</span><span class="hk"><kbd>L</kbd>Log server</span><span class="hk"><kbd>V</kbd>Mic</span><span class="hk"><kbd>M</kbd>Bisukan SFX</span><i></i><span class="hk"><kbd>Esc</kbd>Lepas / kembali</span></div>
+<div id="tip"></div>
+<div id="panel">
+  <div id="ptitle"><i></i><i></i><i></i><span id="picon"></span><span id="pname"></span><span id="pgroup"></span><span class="grow"></span><button id="closeP" title="Esc">← Kembali ke ruangan</button></div>
+  <nav id="nav"></nav>
+  <main id="view"></main>
+</div>
+<script src="config.js"></script>
 <script src="lib/util.js"></script>
 <script src="dashboard.js"></script>
 <script src="views-net.js"></script>
 <script src="views-page.js"></script>
 <script src="views-qa.js"></script>
+<script src="views-cred.js"></script>
 <script src="start.js"></script>
+<script src="sfx.js"></script>
+<script src="browser.js"></script>
+<script src="decor.js"></script>
+<script src="studio.js"></script>
+<script src="ssh.js"></script>
+<script src="desk.js"></script>
+<script src="music.js"></script>
+<script src="lib/three.min.js"></script>
+<script src="scene.js"></script>
+<script src="multi.js"></script>
+<script src="voice.js"></script>
+<script src="bgvoice.js"></script>
+<script src="voice.js"></script>
 </body></html>
-
-

@@ -1,0 +1,80 @@
+{
+  "name": "frasydi-desk",
+  "version": "1.0.0",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "prestart": "node ../build-config.js",
+    "start": "electron .",
+    "prestart:nosandbox": "node ../build-config.js",
+    "start:nosandbox": "electron . --no-sandbox",
+    "stage": "node stage-web.js",
+    "dist": "node stage-web.js && electron-builder",
+    "dist:win": "node stage-web.js && electron-builder --win",
+    "dist:mac": "node stage-web.js && electron-builder --mac",
+    "dist:linux": "node stage-web.js && electron-builder --linux"
+  },
+  "description": "Frasydi Desk desktop",
+  "dependencies": {
+    "@lydell/node-pty": "^1.2.0-beta.19",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "monaco-editor": "^0.58.0"
+  },
+  "author": "Frasydi",
+  "devDependencies": {
+    "electron-builder": "^26.0.0",
+    "electron": "^45.8.3"
+  },
+  "build": {
+    "appId": "com.frasydi.desk",
+    "productName": "Frasydi Desk",
+    "asar": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "**/*",
+      "!dist/**",
+      "!stage-web.js",
+      "!package-lock.json",
+      "!**/*.map",
+      "!node_modules/monaco-editor/{dev,esm}/**",
+      "!node_modules/electron/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.developer-tools"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Development"
+    }
+  }
+}
