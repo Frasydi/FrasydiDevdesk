@@ -21,7 +21,8 @@
     "@xterm/xterm": "^6.0.0",
     "monaco-editor": "^0.58.0"
   },
-  "author": "Frasydi",
+  "author": "Frasydi <frasydi@users.noreply.github.com>",
+  "homepage": "https://github.com/Frasydi/FrasydiDevdesk",
   "devDependencies": {
     "electron-builder": "^26.0.0",
     "electron": "^45.8.3"
