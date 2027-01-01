@@ -72,7 +72,7 @@ test('mahjong: ubin bergerak dengan animasi lalu berhenti di tempatnya', () => {
     assert.ok(start.z > 0.4, 'ubin buangan mulai dari tangan');
     assert.ok(!at('mj1h13').visible, 'ubin ambilan menunggu buangan mendarat');
     assert.ok(settle() > 5);
-    assert.ok(at('mj0d0').position.z < 0.2 && at('mj1h13').visible);
+    assert.ok(at('mj0d0').scale.x > 1.4 && at('mj0d0').position.z < 0.36 && at('mj1h13').visible, 'buangan diperbesar di tengah');
 
     t.s = table();
     t.s.gid++;
@@ -89,8 +89,25 @@ test('mahjong: ubin bergerak dengan animasi lalu berhenti di tempatnya', () => {
     const claimed = [0, 1, 2].map((i) => at('mj2m' + i).position.clone().applyAxisAngle(new T.Vector3(0, 1, 0), Math.PI));
     assert.ok(claimed.some((p) => p.distanceTo(pool) < 1e-6), 'buangan yang di-pung terbang dari kolam');
     settle();
-    assert.ok(Math.abs(at('mj2m0').position.z - 0.426) < 1e-6);
+    assert.ok(Math.abs(at('mj2m0').position.z - 0.44) < 1e-6);
   } finally { delete global.window; }
+});
+
+test('mahjong & domino: seluruh sisi ubin tetap tergambar di gaya HD', () => {
+  const T = require('../lib/three.min.js'), restore = require('../hdgeo.js').install(T);
+  const mat = () => new T.MeshStandardMaterial();
+  const box = (T_, g, w, h, d) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat()); g.add(m); return m; };
+  const mods = [[require('../mahjong.js'), 'mj0h0'], [require('../domino.js'), 'dm0_0']];
+  global.window = { THREE: T, DDPartyApp: { box, part: (T_, g, geo) => { const m = new T.Mesh(geo, mat()); g.add(m); return m; }, dyn: (o) => o, canvasMap: () => null } };
+  try {
+    for (const [mod, name] of mods) {
+      const geo = mod.build(T).getObjectByName(name).geometry, file = name;
+      assert.strictEqual(geo.groups.reduce((n, g) => n + g.count, 0), geo.index.count, file);
+      // grup muka (indeks material 1) benar-benar sisi atas
+      const face = geo.groups.find((g) => g.materialIndex === 1), nor = geo.attributes.normal;
+      for (let i = face.start; i < face.start + face.count; i++) assert.ok(nor.getY(geo.index.getX(i)) > 0.5, file);
+    }
+  } finally { restore(); delete global.window; }
 });
 
 test('mahjong: permainan komputer selalu selesai tanpa kehilangan ubin', () => {

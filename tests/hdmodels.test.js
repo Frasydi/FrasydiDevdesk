@@ -78,6 +78,17 @@ test('model HD perabot: geometri valid, jauh lebih detail, dan muat di tapak col
   });
 });
 
+test('tambahan HD benda bawaan tetap menempel walau bendanya sudah diposisikan', () => {
+  hd(() => {
+    const g = new T.Group(); g.position.set(7.96, 3.1, 10.75); g.rotation.y = -Math.PI / 2;
+    g.add(new T.Mesh(new T.BoxGeometry(2.4, 1.7, 0.05), new T.MeshStandardMaterial()));
+    HD.fixed(T, 'nav', g);
+    const b = box(g), size = b.getSize(new T.Vector3());
+    assert.ok(b.getCenter(new T.Vector3()).distanceTo(g.position) < 0.1 && size.z < 2.6 && size.y < 1.9, `${size.y} x ${size.z}`);
+    assert.deepStrictEqual(g.position.toArray(), [7.96, 3.1, 10.75]);
+  });
+});
+
 test('tambahan HD untuk benda interaktif, objek ruangan, bukaan, dan halaman bisa dibangun lalu di-bake', () => {
   hd(() => {
     const groups = [];

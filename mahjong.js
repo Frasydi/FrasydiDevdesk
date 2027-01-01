@@ -18,7 +18,7 @@
   function create(ctx, rnd = Math.random) {
     const wall = shuffle(Array.from({ length: KINDS * 4 }, (_, i) => i % KINDS), rnd);
     const s = { gid: Math.floor(rnd() * 1e9), wall, hands: [0, 1, 2, 3].map(() => wall.splice(0, 13)), melds: [[], [], [], []], discards: [[], [], [], []],
-      turn: 0, phase: 'discard', drawn: null, last: null, claims: {}, answers: {}, winner: null, self: false, moves: 0, msg: '' };
+      turn: 0, phase: 'discard', drawn: null, last: null, claims: {}, answers: {}, winner: null, self: false, moves: 0, msg: '', order: [] };
     drawTile(s, 0);
     return s;
   }
@@ -90,7 +90,7 @@
     if (open.some((k) => top.seat < 0 || ahead({ rank: best(s.claims[k]), seat: k }, top))) return;
     if (top.seat < 0) { drawTile(s, (from + 1) % 4); return; }
     const seat = top.seat, tile = s.last.tile, hand = s.hands[seat];
-    s.discards[from].pop();
+    s.discards[from].pop(); s.order.pop();
     if (top.a === 'hu') { hand.push(tile); win(s, seat, false); return; }
     if (top.a === 'chow') {
       [top.t, top.t + 1, top.t + 2].filter((k) => k !== tile).forEach((k) => remove(hand, k));
@@ -128,7 +128,7 @@
     } else if (op.a === 'discard') {
       if (!isKind(op.t) || !hand.includes(op.t)) return false;
       remove(hand, op.t);
-      s.discards[seat].push(op.t);
+      s.discards[seat].push(op.t); s.order.push(seat);
       s.last = { seat, tile: op.t }; s.drawn = null; s.msg = '';
       const claims = {};
       for (let i = 1; i < 4; i++) { const k = (seat + i) % 4, o = claimsFor(s, k, seat, op.t); if (o) claims[k] = o; }
@@ -169,7 +169,7 @@
     return {
       gid: s.gid, hand: mine ? sorted(s.hands[seat]) : [], counts: s.hands.map((h) => h.length),
       melds: s.melds.map((list, i) => list.map((m) => (m.k === 'a' && i !== seat && s.phase !== 'over' ? { k: 'a', t: -1 } : m))),
-      discards: s.discards, turn: s.turn, phase: s.phase, drawn: seat === s.turn ? s.drawn : null, last: s.last, left: s.wall.length,
+      discards: s.discards, order: s.order, turn: s.turn, phase: s.phase, drawn: seat === s.turn ? s.drawn : null, last: s.last, left: s.wall.length,
       options: mine && s.phase === 'claim' && Object.hasOwn(s.claims, seat) && !s.answers[seat] ? s.claims[seat] : null,
       hu: mine && canSelfHu(s, seat), kongs: mine ? selfKongs(s, seat) : [],
       reveal: s.phase === 'over' ? s.hands.map(sorted) : null, winner: s.winner, moves: s.moves, msg: s.msg,
@@ -177,6 +177,7 @@
   }
   const tiles = (l, max) => Array.isArray(l) && l.length <= max && l.every(isKind);
   const valid = (v) => tiles(v.hand, 14) && Array.isArray(v.counts) && v.counts.length === 4 && v.counts.every((n) => Number.isInteger(n) && n >= 0 && n <= 14)
+    && Array.isArray(v.order) && v.order.length <= 136 && v.order.every((i) => i >= 0 && i < 4)
     && Array.isArray(v.discards) && v.discards.length === 4 && v.discards.every((l) => tiles(l, 40))
     && Array.isArray(v.melds) && v.melds.length === 4 && v.melds.every((l) => Array.isArray(l) && l.length <= 4 && l.every((m) => m && 'cpka'.includes(m.k) && (isKind(m.t) || m.t === -1)))
     && Array.isArray(v.kongs) && Number.isInteger(v.turn) && v.turn >= 0 && v.turn < 4;
@@ -218,13 +219,12 @@
 
   /* ---------- model ---------- */
   // ubin sengaja dibuat besar supaya mukanya terbaca dari kursi
-  const W = 0.056, H = 0.076, D = 0.028, TOP = 0.722, HAND = 0.51, TILT = 0.35, WALL = 0.35, POOL = { h: 14, d: 32, m: 16 };
-  // buangan melebar ke arah pemain supaya tidak menabrak buangan di sisi sebelahnya
-  const ROWS = [3, 5, 8];
-  function poolSpot(j) {
-    let col = j % 16, row = 0;
-    while (col >= ROWS[row]) col -= ROWS[row++];
-    return [(col - (ROWS[row] - 1) / 2) * W, TOP + D / 2 + Math.floor(j / 16) * D, 0.116 + row * (H + 0.001)];
+  const W = 0.056, H = 0.076, D = 0.028, TOP = 0.722, HAND = 0.525, TILT = 0.35, WALL = 0.372, POOL = { h: 14, d: 32, m: 16 };
+  // buangan semua pemain dikumpulkan di tengah, menghadap penonton, dan diperbesar supaya terbaca
+  const BIG = 1.5, COLS = 8, ROWS = 6, MELD = 1.25;
+  function poolSpot(n) {
+    const col = n % COLS, row = Math.floor(n / COLS) % ROWS, layer = Math.floor(n / (COLS * ROWS));
+    return [(col - (COLS - 1) / 2) * (W * BIG + 0.001), TOP + D * BIG * (layer + 0.5), (row - (ROWS - 1) / 2) * (H * BIG + 0.001)];
   }
   let shared = null;
   const faces = new Map();
@@ -232,7 +232,9 @@
     if (shared) return shared;
     const geo = new T.BoxGeometry(W * 0.95, D, H);
     // urutan sisi BoxGeometry: +x -x +y -y +z -z; +y = muka, -y = punggung
-    geo.clearGroups(); geo.addGroup(0, 12, 0); geo.addGroup(12, 6, 1); geo.addGroup(18, 6, 2); geo.addGroup(24, 12, 0);
+    // jumlah indeks per sisi dihitung: di gaya HD kotak bertepi bulat punya segmen lebih banyak
+    const n = geo.index.count / 6;
+    geo.clearGroups(); geo.addGroup(0, 2 * n, 0); geo.addGroup(2 * n, n, 1); geo.addGroup(3 * n, n, 2); geo.addGroup(4 * n, 2 * n, 0);
     shared = { geo, ivory: new T.MeshStandardMaterial({ color: 0xcfc8b4, roughness: 0.5 }), back: new T.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.5 }) };
     return shared;
   }
@@ -245,12 +247,11 @@
   }
 
   function build(T) {
-    const { part, box, dyn } = window.DDPartyApp, k = kit(T), g = new T.Group(), wood = 0x4a2f1c;
+    const { box, dyn } = window.DDPartyApp, k = kit(T), g = new T.Group(), wood = 0x4a2f1c;
     box(T, g, 1.18, 0.05, 1.18, wood, 0, 0.69, 0);
     box(T, g, 1.12, 0.008, 1.12, 0x14532d, 0, TOP - 0.006, 0, { roughness: 1 });
     [-1, 1].forEach((s) => { box(T, g, 1.18, 0.03, 0.03, wood, 0, TOP, s * 0.575); box(T, g, 0.03, 0.03, 1.12, wood, s * 0.575, TOP, 0); });
     [-1, 1].forEach((x) => [-1, 1].forEach((z) => box(T, g, 0.07, 0.68, 0.07, wood, x * 0.52, 0.34, z * 0.52)));
-    part(T, g, new T.CylinderGeometry(0.045, 0.045, 0.012, 24), 0x111827, 0, TOP + 0.006, 0);
     for (let seat = 0; seat < 4; seat++) {
       const side = new T.Group(); side.name = 'mj' + seat; side.rotation.y = (seat * Math.PI) / 2; side.userData.dyn = true;
       for (const [key, n] of Object.entries(POOL)) {
@@ -259,7 +260,7 @@
           m.name = 'mj' + seat + key + i; m.receiveShadow = true; m.visible = false; side.add(dyn(m));
         }
       }
-      const wall = box(T, side, 0.52, D * 2, 0.05, 0x0f766e, 0, TOP + D, WALL); wall.name = 'wall' + seat; dyn(wall);
+      const wall = box(T, side, 0.52, D * 2, 0.018, 0x0f766e, 0, TOP + D, WALL); wall.name = 'wall' + seat; dyn(wall);
       g.add(side);
     }
     return g;
@@ -276,6 +277,7 @@
       const m = f.m, x = Math.max(0, Math.min(1, f.t / f.dur)), k = 1 - (1 - x) * (1 - x);
       m.visible = f.t >= 0 || !f.hide;
       m.position.lerpVectors(f.from, f.to, k);
+      m.scale.setScalar(f.fromS + (f.toS - f.fromS) * k);
       m.position.y += Math.sin(k * Math.PI) * f.high;
       m.quaternion.slerpQuaternions(f.fromQ, f.toQ, k);
       if (x < 1) return true;
@@ -287,14 +289,14 @@
   // cari asal tiap ubin: posisi lamanya, ubin yang meninggalkan tangan, buangan yang diklaim, atau tumpukan
   function animate(e, T, was, now, seat) {
     const fresh = was.gid !== now.gid, up = new T.Vector3(0, 1, 0), quarter = Math.PI / 2;
-    const wallSpot = () => ({ pos: new T.Vector3(0, TOP + D * 3, WALL), q: new T.Quaternion() });
+    const wallSpot = () => ({ pos: new T.Vector3(0, TOP + D * 3, WALL), q: new T.Quaternion(), s: 1 });
     // pindahkan posisi dari grup kursi `from` ke grup kursi `to`
     const across = (slot, from, to) => {
       const turn = (from - to) * quarter;
-      return { pos: slot.pos.clone().applyAxisAngle(up, turn), q: new T.Quaternion().setFromAxisAngle(up, turn).multiply(slot.q) };
+      return { pos: slot.pos.clone().applyAxisAngle(up, turn), q: new T.Quaternion().setFromAxisAngle(up, turn).multiply(slot.q), s: slot.s };
     };
     const move = (slot, source, o) => {
-      e.fx.push({ m: slot.m, from: source.pos.clone(), fromQ: source.q.clone(), to: slot.pos, toQ: slot.q, t: -(o.delay || 0), dur: o.dur || 0.35, high: o.high || 0, hide: !!o.hide, sfx: o.sfx || '' });
+      e.fx.push({ m: slot.m, from: source.pos.clone(), fromQ: source.q.clone(), fromS: source.s, to: slot.pos, toQ: slot.q, toS: slot.s, t: -(o.delay || 0), dur: o.dur || 0.35, high: o.high || 0, hide: !!o.hide, sfx: o.sfx || '' });
     };
     if (fresh) {
       now.seats.forEach((s, i) => s.h.forEach((slot, j) => move(slot, wallSpot(), { delay: Math.floor(j / 4) * 0.16 + i * 0.04, high: 0.12, hide: true, sfx: i ? '' : 'clack' })));
@@ -362,11 +364,12 @@
     if (was && was.gid === v.gid && opened > was.opened) sound('alert');
     const now = { gid: v.gid, moves: v.moves, view: seat, over: !!v.reveal, opened, seats: [] };
     e.mj = key; e.seen = now; e.fx = [];
-    const put = (m, kind, x, y, z, rx) => {
-      m.visible = true; m.position.set(x, y, z); m.rotation.set(rx, 0, 0);
+    const put = (m, kind, x, y, z, rx, ry = 0, s = 1) => {
+      m.visible = true; m.position.set(x, y, z); m.rotation.set(rx, ry, 0); m.scale.setScalar(s);
       m.material = [m.material[0], faceMat(T, kind), m.material[2]];
-      return { m, kind, pos: m.position.clone(), q: m.quaternion.clone() };
+      return { m, kind, pos: m.position.clone(), q: m.quaternion.clone(), s };
     };
+    const me = Math.max(0, seat), order = v.order || [], up = new T.Vector3(0, 1, 0);
     for (let i = 0; i < 4; i++) {
       const get = (key2, n) => g.getObjectByName('mj' + i + key2 + n);
       const slots = { h: [], d: [], m: [] };
@@ -380,16 +383,23 @@
         const y = TOP + (H / 2) * Math.sin(rx) + (D / 2) * Math.cos(rx);
         slots.h.push(put(get('h', j), v.reveal ? known[j] : known ? known[j] : -1, x, y, HAND, rx));
       }
+      // urutan keberapa tiap buangan kursi ini di antara semua buangan
+      const nth = order.reduce((list, who, n) => (who === i ? [...list, n] : list), []), turn = ((me - i) * Math.PI) / 2;
       v.discards[i].slice(0, POOL.d).forEach((kind, j) => {
-        slots.d.push(put(get('d', j), kind, ...poolSpot(j), 0));
+        const n = nth[j] === undefined ? j * 4 + i : nth[j], spot = new T.Vector3(...poolSpot(n));
+        // buangan terakhir sedikit terangkat supaya mudah ditemukan
+        if (n === order.length - 1 && !v.reveal) spot.y += 0.015;
+        spot.applyAxisAngle(up, turn);
+        slots.d.push(put(get('d', j), kind, spot.x, spot.y, spot.z, 0, turn, BIG));
       });
       let at = 0;
-      v.melds[i].forEach((meld, order) => {
+      const total = v.melds[i].flatMap(meldTiles).length, mw = Math.min(W * MELD, 0.95 / (total + v.melds[i].length * 0.3));
+      v.melds[i].forEach((meld, group) => {
         meldTiles(meld).forEach((kind) => {
           if (at >= POOL.m) return;
-          const m = get('m', at), x = 0.355 - (at + order * 0.3) * W;
+          const m = get('m', at), x = 0.39 - mw / 2 - (at + group * 0.3) * mw;
           // ubin tertutup pada kong rahasia: punggung di atas
-          slots.m.push(put(m, kind < 0 ? -1 : kind, x, TOP + D / 2, HAND - H - 0.008, kind < 0 ? Math.PI : 0));
+          slots.m.push(put(m, kind < 0 ? -1 : kind, x, TOP + (D / 2) * (mw / W), 0.44, kind < 0 ? Math.PI : 0, 0, mw / W));
           at++;
         });
       });

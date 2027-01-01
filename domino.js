@@ -130,7 +130,9 @@
     if (shared) return shared;
     const geo = new T.BoxGeometry(L, D, S * 0.96);
     // urutan sisi BoxGeometry: +x -x +y -y +z -z; +y = muka
-    geo.clearGroups(); geo.addGroup(0, 12, 0); geo.addGroup(12, 6, 1); geo.addGroup(18, 18, 0);
+    // jumlah indeks per sisi dihitung: di gaya HD kotak bertepi bulat punya segmen lebih banyak
+    const n = geo.index.count / 6;
+    geo.clearGroups(); geo.addGroup(0, 2 * n, 0); geo.addGroup(2 * n, n, 1); geo.addGroup(3 * n, 3 * n, 0);
     shared = { geo, ivory: new T.MeshStandardMaterial({ color: 0xd8d2be, roughness: 0.5 }), back: new T.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.5 }) };
     return shared;
   }

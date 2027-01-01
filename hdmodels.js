@@ -1179,7 +1179,15 @@
   }
   const api = {
     apply, yard,
-    fixed(T, id, g) { if (FIXED[id]) { seed = 5 + id.length * 31; FIXED[id](kit(T), g); } return g; },
+    fixed(T, id, g) {
+      if (!FIXED[id]) return g;
+      // detail dihitung di koordinat lokal: benda bawaan sudah diposisikan saat dipanggil
+      const pos = g.position.clone(), rot = g.quaternion.clone();
+      g.position.set(0, 0, 0); g.quaternion.identity();
+      seed = 5 + id.length * 31; FIXED[id](kit(T), g);
+      g.position.copy(pos); g.quaternion.copy(rot);
+      return g;
+    },
     desk(T, g) { desk(kit(T), g); return g; },
     opening(T, g, w, h, door) { opening(kit(T), g, w, h, door); return g; },
     refine(T, g) { refine(kit(T), g); return g; },
