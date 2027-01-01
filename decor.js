@@ -93,7 +93,7 @@
   }
   const HKEY = 'roomH'; let roomH = 5, hT = 0, rcT = 0;
   const applyH = (v) => { roomH = v; if (window.DDRoom && DDRoom.height) { DDRoom.height(v); roomH = DDRoom.roomHeight; photoSync(); clearTimeout(rcT); rcT = setTimeout(applyAll, 250); } };
-  addEventListener('dd:house-reset', () => { roomH = DDRoom.roomHeight; photoSync(); clearTimeout(rcT); rcT = setTimeout(applyAll, 250); if (store) store.set({ [HKEY]: roomH }); });
+  ['dd:house-reset', 'dd:room-height'].forEach((ev) => addEventListener(ev, () => { roomH = DDRoom.roomHeight; photoSync(); clearTimeout(rcT); rcT = setTimeout(applyAll, 250); if (store) store.set({ [HKEY]: roomH }); }));
   const SKEY = 'sign'; let signT = 0, signText = '';
   const applySign = (t) => { if (window.DDRoom && DDRoom.sign) DDRoom.sign(t); };
   const applyAll = () => Promise.all(SURF.map(([n]) => applySurface(n)));
@@ -189,7 +189,7 @@
     if (window.DDRoom && DDRoom.height) {
       const hv = h('span', { class: 'muted' }, roomH.toFixed(1) + ' m');
       const hr = h('input', { type: 'range', min: 4, max: 10, step: 0.5, value: roomH, oninput: () => { hv.textContent = (+hr.value).toFixed(1) + ' m'; applyH(+hr.value); clearTimeout(hT); hT = setTimeout(() => store && store.set({ [HKEY]: roomH }), 300); } });
-      el.append(h('div', { class: 'dc-row' }, h('label', { class: 'dc-color' }, 'Tinggi ruangan', hr, hv)));
+      el.append(h('div', { class: 'dc-row' }, h('label', { class: 'dc-color' }, 'Tinggi ruang utama', hr, hv), h('span', { class: 'muted' }, 'Ruangan lain: Atur rumah')));
     }
     const cfg = room[sel] || null, name = SURF.find((s) => s[0] === sel)[1];
     el.append(h('div', { class: 'dc-surf' }, ...SURF.map(([id, label]) => h('button', { class: id === sel ? 'on' : '', onclick: () => { sel = id; draw(); DDRoom.look(id); } }, label))));

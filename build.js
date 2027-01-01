@@ -61,6 +61,9 @@
 
   /* ---------- rooftop: tangga luar di sepanjang satu dinding, naik ke atap datar ---------- */
   const deckY = (r) => r.h + 0.29;
+  // batas tinggi per ruangan; ruang utama minimal 4 m karena banyak panel menempel di dindingnya
+  const H_MIN = 2.5, H_MAX = 10;
+  const clampH = (v, main) => Math.min(H_MAX, Math.max(main ? 4 : H_MIN, Math.round((+v || 4) * 2) / 2));
   function stairSpec(r) {
     const W = wallInfo(r, r.stairs), len = Math.min(W.hi - W.lo, Math.max(2.6, r.h * 1.2));
     return { W, len, run: len - 1.1, top: deckY(r), out: -(W.ax === 'z' ? W.nz : W.nx) };
@@ -113,7 +116,7 @@
   // urutan animasi: lantai → dinding → atap
   const stage = (t) => ({ floor: clamp(t / 0.8, 0, 1), walls: clamp((t - 0.8) / 1.6, 0, 1), roof: clamp((t - 2.4) / 1, 0, 1), done: t >= 3.4 });
 
-  const pure = { SIDES, OPP, SHAPES, MATS, FLOORS, snap, wallInfo, aimPoint, rectFrom, check, attach, doorSide, normRoof, deckY, stairSpec, pickStairs, stairSolid, stairStep, onDeck, stage };
+  const pure = { SIDES, OPP, SHAPES, MATS, FLOORS, snap, wallInfo, aimPoint, rectFrom, check, attach, doorSide, normRoof, deckY, clampH, stairSpec, pickStairs, stairSolid, stairStep, onDeck, stage };
   if (typeof module !== 'undefined' && module.exports) { module.exports = pure; return; }
 
   /* ---------- tekstur & material atap ---------- */
@@ -251,14 +254,16 @@
     const check_ = (val, fn) => { const i = el('input'); i.type = 'checkbox'; i.checked = val; i.addEventListener('change', () => { fn(i.checked); i.blur(); changed(); }); return i; };
     const row = (text, ...n) => el('label', 'bb-row', el('span', '', text), ...n);
     const status = el('div', 'bb-status'), hTxt = el('b');
-    const hIn = range(2.5, 6, 0.5, draft.h, (v) => { draft.h = v; });
+    const hIn = range(H_MIN, H_MAX, 0.5, draft.h, (v) => { draft.h = v; });
     const glassIn = check_(false, (v) => { draft.roof.glass = v; if (v) draft.deck = false; });
     const deckIn = check_(false, (v) => { draft.deck = v; if (v) { draft.roof.glass = false; draft.roof.shape = 'datar'; } });
     const shapeIn = select(SHAPES, draft.roof.shape, (v) => { draft.roof.shape = v; if (v !== 'datar') draft.deck = false; });
     const buildBtn = btn('🔨 Build (Enter)', () => build(), 'eb-ok');
     const panel = el('div', 'editbar buildbar',
       el('b', 'bb-title', '🏗️ Mode bangun'), status,
-      row('Tinggi dinding', hIn, hTxt), row('Dinding dalam', color(draft.wc, (v) => { draft.wc = v; })),
+      row('Tinggi dinding', hIn, hTxt),
+      btn('Pasang tinggi ini ke ruangan tempatku berdiri', () => ctx.note(ctx.heightHere(draft.h))),
+      row('Dinding dalam', color(draft.wc, (v) => { draft.wc = v; })),
       row('Lantai', select(FLOORS, draft.floor, (v) => { draft.floor = v; }), color(draft.fc, (v) => { draft.fc = v; })),
       el('div', 'bb-head', 'Desainer atap'),
       row('Bentuk', shapeIn), row('Kemiringan', range(0.5, 1.6, 0.1, 1, (v) => { draft.roof.pitch = v; })),
@@ -313,7 +318,7 @@
       if (!active) return false;
       const k = e.key.toLowerCase();
       if (k === 'enter') build();
-      else if (k === '[' || k === ']') { draft.h = clamp(draft.h + (k === ']' ? 0.5 : -0.5), 2.5, 6); changed(); }
+      else if (k === '[' || k === ']') { draft.h = clampH(draft.h + (k === ']' ? 0.5 : -0.5)); changed(); }
       else if (k === '0') { dist = null; ctx.changed(); }
       else if (k === 'backspace' || k === 'delete') cancel();
       else if (k === 'x') stop();

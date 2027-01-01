@@ -50,6 +50,13 @@ test('data atap dari rumah lain dinormalkan', () => {
   assert.deepStrictEqual(B.normRoof({ shape: 'x', pitch: 9, color: 'red', mat: 'emas', glass: 1 }), { shape: 'pelana', pitch: 1.6, color: 0x8a3b2e, mat: 'polos', glass: true });
 });
 
+test('tinggi ruangan dibatasi per jenis ruangan', () => {
+  assert.strictEqual(B.clampH(2, false), 2.5);
+  assert.strictEqual(B.clampH(2, true), 4);
+  assert.strictEqual(B.clampH(5.3, false), 5.5);
+  assert.strictEqual(B.clampH(40, true), 10);
+});
+
 test('animasi bangun berurutan: lantai, dinding, atap', () => {
   assert.deepStrictEqual(B.stage(0.8), { floor: 1, walls: 0, roof: 0, done: false });
   assert.strictEqual(B.stage(2).roof, 0);

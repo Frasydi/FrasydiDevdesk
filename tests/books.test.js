@@ -4,6 +4,13 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const B = require('../books.js');
 
+test('buku tanpa rak atau raknya sudah dihapus masuk rak utama', () => {
+  const ids = ['rak-a', 'rak-b'];
+  assert.strictEqual(B.shelfOf({ shelf: 'rak-b' }, ids), 'rak-b');
+  assert.strictEqual(B.shelfOf({ shelf: 'rak-hilang' }, ids), 'stack');
+  assert.strictEqual(B.shelfOf({}, ids), 'stack');
+});
+
 test('setiap halaman PDF muncul tepat sekali di bentangannya', () => {
   for (const n of [1, 2, 3, 10, 11]) {
     const seen = [];

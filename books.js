@@ -31,6 +31,9 @@
     if (!v || typeof v.title !== 'string' || !/^#[0-9a-f]{6}$/i.test(v.color)) return null;
     return { title: v.title.slice(0, 60), color: v.color };
   }
+  // tiap rak punya katalog sendiri; buku lama atau yang raknya sudah dihapus masuk rak utama
+  const MAIN_SHELF = 'stack';
+  const shelfOf = (meta, ids) => (meta.shelf && ids.includes(meta.shelf) ? meta.shelf : MAIN_SHELF);
   const fileSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 
   const PAL = ['#7c2d3a', '#1f4e79', '#2f6b45', '#8a5a14', '#4b3b78', '#1f6f6b', '#8b3a1d', '#374151'];
@@ -156,11 +159,12 @@
     const readingClass = (on) => document.body.classList.toggle('reading', on);
     const showScreen = (id, draw, onClose, onWheel) => screen.open({ id, ...at, size: [1000, 680], tilt: 0.2, turn: id === 'rak' ? 0.14 : 0.3, near: 130, draw, onClose, onWheel });
     const hideScreen = () => { if (screen.id === 'rak' || screen.id === 'sampul') screen.hide(); };
-    let at = null;
+    let at = null, shelfNow = null; // null = tampilkan semua buku (mis. saat bertamu)
+    const mine = () => (shelfNow ? list.filter((m) => shelfOf(m, shelfNow.ids) === shelfNow.id) : list);
 
     async function refresh() {
       try { list = await store.list(); } catch (e) { list = []; say('Penyimpanan buku tidak bisa dibuka: ' + (e && e.message)); }
-      o.onChange(list);
+      o.onChange(list.filter((m) => shelfOf(m, shelfNow ? shelfNow.ids : [m.shelf]) === MAIN_SHELF));
       screen.redraw();
     }
 
@@ -196,7 +200,7 @@
     }
 
     const PER_ROW = 8, PER_PAGE = PER_ROW * 2;
-    const pageCount = () => Math.max(1, Math.ceil(list.length / PER_PAGE));
+    const pageCount = () => Math.max(1, Math.ceil(mine().length / PER_PAGE));
     const turnShelf = (d) => { libPage = clamp(libPage + d, 0, pageCount() - 1); };
     const carriedId = () => (rd && rd.carry ? rd.meta.id : '');
 
@@ -222,7 +226,8 @@
     }
 
     function drawLibrary(ui) {
-      ui.label('title', 'Perpustakaan · ' + list.length + ' buku', { x: -310, y: 305, z: 20, w: 340, h: 48, d: 20, size: 24, bg: '#5a3d26', color: '#fdf6e3' });
+      const books = mine();
+      ui.label('title', (shelfNow ? shelfNow.name : 'Perpustakaan') + ' · ' + books.length + ' buku', { x: -310, y: 305, z: 20, w: 340, h: 48, d: 20, size: 24, bg: '#5a3d26', color: '#fdf6e3' });
       ui.button('pick', { x: -20, y: 305, z: 20, w: 200, h: 48, label: '+ Tambah PDF', color: '#15803d', size: 22, onClick: () => picker.click() });
       if (openStack) ui.button('stack', { x: 230, y: 305, z: 20, w: 240, h: 48, label: 'Tech Stack halaman', size: 21, onClick: () => { const f = openStack; close(); f(); } });
       ui.button('close', { x: 430, y: 305, z: 20, w: 110, h: 48, label: '✕ Tutup', size: 22, color: '#7f1d1d', onClick: close });
@@ -236,9 +241,9 @@
       [['top', 221], ['mid', 4], ['low', -246]].forEach(([id, y]) => shelf(ui, 'board-' + id, -180, y, -5, 620, 22, 200, '#7a5436'));
 
       libPage = clamp(libPage, 0, pageCount() - 1);
-      const cur = list.find((m) => m.id === selected) || list.find((m) => m.id === carriedId());
-      if (!list.length) ui.label('empty', 'Rak masih kosong. Tambahkan PDF pertamamu.', { x: -180, y: 110, z: 40, w: 500, h: 56, size: 23 });
-      const page = list.slice(libPage * PER_PAGE, (libPage + 1) * PER_PAGE);
+      const cur = books.find((m) => m.id === selected) || books.find((m) => m.id === carriedId());
+      if (!books.length) ui.label('empty', 'Rak masih kosong. Tambahkan PDF pertamamu.', { x: -180, y: 110, z: 40, w: 500, h: 56, size: 23 });
+      const page = books.slice(libPage * PER_PAGE, (libPage + 1) * PER_PAGE);
       if (cur && !page.includes(cur)) page.push(cur);
       let x = -470;
       page.forEach((m, i) => {
@@ -289,7 +294,7 @@
         const cover = await jpeg(await pageCanvas(pdf, 1, 768 * aspect, 768));
         set('save');
         const meta = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), title: job.name, pages: pdf.numPages, aspect,
-          color: PAL[Math.floor(Math.random() * PAL.length)], coverType: 'page', coverPage: 1, cover, lastPage: 1, added: Date.now() };
+          color: PAL[Math.floor(Math.random() * PAL.length)], coverType: 'page', coverPage: 1, cover, lastPage: 1, added: Date.now(), shelf: job.shelf };
         await store.add(meta, file);
         job.meta = meta; job.state = 'done'; selected = meta.id;
         await refresh();
@@ -301,7 +306,7 @@
     // satu per satu supaya PDF besar tidak diurai bersamaan
     function importFiles(files) {
       files.forEach((file) => {
-        const job = { name: file.name.replace(/\.pdf$/i, ''), size: file.size || 0, state: 'wait' };
+        const job = { name: file.name.replace(/\.pdf$/i, ''), size: file.size || 0, state: 'wait', shelf: shelfNow ? shelfNow.id : MAIN_SHELF };
         jobs.push(job);
         if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { job.state = 'fail'; job.name = file.name; job.error = 'Bukan berkas PDF'; return; }
         chain = chain.then(() => runJob(job, file));
@@ -724,9 +729,11 @@
     }
     async function back() { view = ''; leaveReader(); await refresh(); if (active) showLibrary(); }
 
-    // place = posisi layar rak; tanpa argumen dipakai rak buku utama
-    async function open(stack, place) {
+    // place = posisi layar rak; tanpa argumen dipakai rak buku utama. shelf = { id, ids, name }
+    async function open(stack, place, shelf) {
       if (active) return;
+      if ((shelf && shelf.id) !== (shelfNow && shelfNow.id)) { libPage = 0; selected = ''; }
+      shelfNow = shelf || null;
       active = true; openStack = stack || null; at = place || o.place(); message = ''; sureId = ''; hud(false); o.enter(); showLibrary();
       await refresh();
     }
@@ -777,7 +784,7 @@
       get held() { return rd && rd.carry ? { title: rd.meta.title.slice(0, 60), color: rd.meta.color } : null; } };
   }
 
-  const api = { spreadCount, spreadPages, spreadOfPage, contain, leafShape, heldView, bookInfo, heldProp, create };
+  const api = { spreadCount, spreadPages, spreadOfPage, contain, leafShape, heldView, bookInfo, heldProp, shelfOf, create };
   if (typeof window !== 'undefined') window.DDBooks = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

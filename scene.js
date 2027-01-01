@@ -2138,6 +2138,23 @@
     rebuildHouse(); saveHouse();
     return '';
   }
+  // tinggi diatur per ruangan; mengembalikan pesan bila ditolak
+  function setRoomH(r, v) {
+    const B = window.DDBuild, h = B.clampH(v, r.main);
+    if (h === r.h) return '';
+    if (r.stairs && !B.pickStairs({ ...r, h }, rooms, SIDES.filter((s) => s !== r.stairs))) return 'Tangga rooftop tidak muat dengan tinggi itu';
+    if (r.main) {
+      window.DDRoom.height(h);
+      dispatchEvent(new CustomEvent('dd:room-height')); // panel Dekorasi yang menyimpan tinggi ruang utama
+    } else { r.h = h; ents.forEach(clampWall); rebuildHouse(); saveHouse(); }
+    saveLayout(); idleDrawn = false;
+    return '';
+  }
+  const roomHere = () => (p.up && rooms.find((o) => o.id === p.up)) || (inRoom(p.x, p.z) ? roomAt(p.x, p.z) : null);
+  function heightHere(v) {
+    const r = roomHere(); if (!r) return 'Berdirilah di dalam ruangan yang tingginya mau diganti';
+    return setRoomH(r, v) || 'Tinggi ' + r.name + ': ' + r.h + ' m' + (r.main && v < r.h ? ' (minimal ruang utama)' : '');
+  }
   function removeRoom(id) {
     const r = rooms.find((o) => o.id === id); if (!r || r.main) return;
     const gone = new Set([id]); let again = true;
@@ -2688,9 +2705,19 @@
   const wcIn = col(0x3a4466, (c) => { const r = roomAt(p.x, p.z); if (r.main) return; r.wc = c; r.wm.color.setHex(c); idleDrawn = false; saveHouse(); });
   const fcIn = col(0xffffff, (c) => { const r = roomAt(p.x, p.z); if (r.main) return; r.fc = c; r.fm.color.setHex(c); idleDrawn = false; saveHouse(); });
   let hRoom = null;
+  const htTxt = mk('span', 'eb-sel', ''), htIn = document.createElement('input');
+  Object.assign(htIn, { type: 'range', step: 0.5, max: 10 });
+  htIn.addEventListener('input', () => {
+    const r = roomAt(p.x, p.z), err = setRoomH(r, +htIn.value);
+    hmsg.textContent = err; hRoom = null; hRefresh();
+  });
+  htIn.addEventListener('change', () => htIn.blur());
   function hRefresh() {
     const r = roomAt(p.x, p.z);
-    if (hRoom !== r) { hRoom = r; hRoomLbl.textContent = 'Kamu di: ' + r.name + ' (' + (r.x1 - r.x0) + '×' + (r.z1 - r.z0) + ', tinggi ' + r.h + ')'; wcIn.disabled = fcIn.disabled = r.main; if (!r.main) { wcIn.value = hex(r.wc); fcIn.value = hex(r.fc); } }
+    if (hRoom !== r) {
+      hRoom = r; hRoomLbl.textContent = 'Kamu di: ' + r.name + ' (' + (r.x1 - r.x0) + '×' + (r.z1 - r.z0) + ', tinggi ' + r.h + ')'; wcIn.disabled = fcIn.disabled = r.main; if (!r.main) { wcIn.value = hex(r.wc); fcIn.value = hex(r.fc); }
+      htIn.min = r.main ? 4 : 2.5; htIn.value = r.h; htTxt.textContent = r.h + ' m';
+    }
   }
   const hrow = (...n) => { const r = mk('div', 'eb-row'); r.append(...n); return r; };
   // gaya atap seluruh rumah menimpa atap hasil desain per ruangan
@@ -2724,6 +2751,7 @@
   hbar.append(
     mk('div', 'eb-top', '').appendChild(mk('b', '', DDIcon.label('house', 'Atur rumah'))).parentNode, hmsg, hRoomLbl,
     hrow(mk('b', 'eb-gt', DDIcon.label('plus', 'Bangun ruangan & atap')), mk('button', 'eb-ok', DDIcon.label('house', 'Mode bangun (X)'), () => startBuild())),
+    hrow(lbl('Tinggi ruangan ini ', htIn), htTxt),
     hrow(lbl('Dinding dalam ', wcIn), lbl('Lantai ', fcIn), mk('button', '', DDIcon.label('trash', 'Hapus ruangan ini'), () => { const r = roomAt(p.x, p.z); if (r.main) { hmsg.textContent = 'Ruang tamu tidak bisa dihapus'; SFX.bump(); } else { removeRoom(r.id); hmsg.textContent = ''; SFX.close(); } })),
     hrow(mk('b', 'eb-gt', DDIcon.label('house', 'Atap')), hsIn.roof, hsIn.roofC),
     hrow(lbl('Dinding luar ', hsIn.wall), hsIn.wallC, lbl('Bingkai ', hsIn.frame)),
@@ -2736,7 +2764,7 @@
   if (store) store.get(HKEY).then((r) => loadHouse(r[HKEY])).catch(() => {});
 
   builder = window.DDBuild.create({
-    T, scene, rooms, note, sfx: SFX, check: checkRect, build: buildRoom, roofHere,
+    T, scene, rooms, note, sfx: SFX, check: checkRect, build: buildRoom, roofHere, heightHere,
     player: () => ({ x: p.x, z: p.z, fy: p.fy, ey: p.ey, yaw: p.yaw, pitch: p.pitch }),
     parts: (id) => { const o = PARTS[id], r = rooms.find((q) => q.id === id), d = linkDoors.get(id); return o && r ? { floor: r.fl, walls: o.walls, roof: o.roof, doors: d ? [d.g] : [] } : null; },
     changed: () => { idleDrawn = false; },
@@ -2929,10 +2957,16 @@
     else if (!visiting) { if (e.use === 'github') boards.openGitHub(); else if (e.use === 'kanban') boards.openKanban(); else openCalendar(e); }
     else { actTxt.textContent = ({ github: 'Papan GitHub', kanban: 'Papan Kanban' }[e.use] || 'Kalender') + ' ini pribadi'; actFl.style.width = '0'; actEl.classList.add('on'); setTimeout(() => !pact && actEl.classList.remove('on'), 1200); SFX.bump(); }
   }
+  // bertamu: rak milik tuan rumah, jadi semua bukumu ditampilkan
+  function shelfFor(id) {
+    if (visiting) return null;
+    const ids = ents.filter((e) => e.use === 'perpus' && !e.ghost).map((e) => e.id).sort();
+    return { id, ids, name: id === 'stack' ? 'Rak utama' : 'Rak ' + (ids.indexOf(id) + 2) };
+  }
   function openLibrary(e) {
     if (mode !== 'free' || pact) return;
     const c = new T.Box3().setFromObject(e.g).getCenter(new T.Vector3()), yaw = e.g.rotation.y;
-    books.open(null, { pos: [c.x + Math.sin(yaw) * 0.55, 1.45, c.z + Math.cos(yaw) * 0.55], yaw, width: 2.2 });
+    books.open(null, { pos: [c.x + Math.sin(yaw) * 0.55, 1.45, c.z + Math.cos(yaw) * 0.55], yaw, width: 2.2 }, shelfFor(e.id));
   }
   // kamera meluncur ke layar 3D; ruangan diam sampai layarnya ditutup
   function openScreen(spec) {
@@ -4006,7 +4040,7 @@
       if (document.pointerLockElement) document.exitPointerLock();
       await turnTo(it, 500);
       mode = 'free';
-      if (!flat) books.open(visiting ? null : () => openItem(it, true));
+      if (!flat) books.open(visiting ? null : () => openItem(it, true), undefined, shelfFor('stack'));
       return;
     }
     if (visiting && !DEVLOCK.has(it.id)) { note('Komputer & alat dev di rumah orang tidak bisa dipakai'); return; }
