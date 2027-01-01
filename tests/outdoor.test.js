@@ -46,6 +46,22 @@ test('rumah tambahan tidak bertumpuk dan tidak menutup halaman atau jalan; kota 
   city.forEach((b) => assert.ok(Math.abs(b.x) - b.w / 2 > 56));
 });
 
+test('rumpun rumput: dua sisi bernormal ke atas, setinggi rumput, warna ditafsirkan sRGB', () => {
+  const T = require('../lib/three.min.js');
+  let seed = 3;
+  const g = O.tuftGeometry(T, () => (seed = (seed * 16807) % 2147483647) / 2147483647);
+  const p = g.attributes.position, n = g.attributes.normal;
+  assert.strictEqual(p.count % 6, 0);
+  for (let i = 0; i < p.count; i++) {
+    assert.deepStrictEqual([n.getX(i), n.getY(i), n.getZ(i)], [0, 1, 0]);
+    assert.ok(p.getY(i) >= 0 && p.getY(i) <= 0.55);
+  }
+  // segitiga kedua adalah kebalikan yang pertama, supaya terlihat dari belakang
+  for (let i = 0; i < 3; i++) assert.deepStrictEqual([p.getX(3 + i), p.getZ(3 + i)], [p.getX(2 - i), p.getZ(2 - i)]);
+  const linear = new T.Color().setHSL(0.28, 0.4, 0.35), srgb = new T.Color().setHSL(0.28, 0.4, 0.35, T.SRGBColorSpace);
+  assert.ok(srgb.g < linear.g);
+});
+
 test('memotong mengenai rumpun sekitar, lalu tumbuh lagi', () => {
   const g = [0, 0.5, 3].map((x) => ({ x, z: 0, gone: 0, hidden: false }));
   assert.strictEqual(O.cutAround(g, 0, 0.9), 2);

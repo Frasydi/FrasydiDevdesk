@@ -84,6 +84,8 @@
   const M = () => window.DDMulti;
   let board = createBoard(), me = null;
   const hostId = () => { const r = M() && M().room; return r ? r.host : null; };
+  // di kelas/kuliah hanya guru/dosen dan yang diizinkannya yang boleh menulis
+  const mayDraw = (id) => { const c = window.DDClass; return !c || !c.canDraw || c.canDraw(id); };
   let ctrl = [], syncQ = [], timer = 0, nextAt = 0;
   const dirty = new Map(); // id goresanku -> jumlah angka yang sudah terkirim
   const peers = () => (M() ? M().players.map((p) => p.id).filter((id) => id !== me) : []);
@@ -134,11 +136,17 @@
   draw(ctx, board);
 
   const h = DD.h;
-  let color = 0, width = 8, cur = null, onClose = null, root = null, clearBtn = null;
+  let color = 0, width = 8, cur = null, onClose = null, root = null, clearBtn = null, tools = [];
+  const locked = () => me != null && !mayDraw(me);
   const isOpen = () => !!root && root.classList.contains('on');
 
   function refresh() {
     if (!clearBtn) return;
+    const off = locked();
+    if (off) endStroke();
+    tools.forEach((b) => { b.disabled = off; });
+    canvas.style.cursor = off ? 'default' : '';
+    root.title = off ? 'Hanya lihat: minta izin guru/dosen untuk menulis' : '';
     clearBtn.disabled = me != null && hostId() !== me;
     clearBtn.title = clearBtn.disabled ? 'Hanya host yang bisa menghapus semua' : 'Hapus semua';
   }
@@ -156,7 +164,7 @@
     return [fit(((e.clientX - r.left) * W) / r.width, W), fit(((e.clientY - r.top) * H) / r.height, H)];
   };
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || locked()) return;
     e.preventDefault(); canvas.setPointerCapture(e.pointerId);
     newStroke(point(e)); repaint(); kick();
   });
@@ -172,6 +180,7 @@
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => canvas.addEventListener(t, () => { endStroke(); kick(); }));
 
   function undo() {
+    if (locked()) return;
     endStroke();
     const mine = ordered(board).filter((s) => s.owner === me).pop();
     if (!mine) return;
@@ -203,13 +212,17 @@
     });
     const swatches = COLORS.slice(0, ERASER).map((c, i) => [i, h('button', { class: 'wb-c', title: 'Warna', style: { background: c } })]);
     swatches.push([ERASER, h('button', { title: 'Penghapus' }, 'Penghapus')]);
+    const sizes = group([[8, h('button', {}, 'Sedang')], [4, h('button', {}, 'Tipis')], [18, h('button', {}, 'Tebal')]], (v) => { width = v; });
+    let undoBtn = null;
     bar.append(h('strong', {}, 'Whiteboard'), ...group(swatches, (v) => { color = v; }),
-      h('span', { class: 'wb-sep' }), ...group([[8, h('button', {}, 'Sedang')], [4, h('button', {}, 'Tipis')], [18, h('button', {}, 'Tebal')]], (v) => { width = v; }),
+      h('span', { class: 'wb-sep' }), ...sizes,
       h('span', { class: 'wb-grow' }),
-      h('button', { title: 'Urungkan goresanku (Ctrl+Z)', onclick: undo }, 'Urungkan'),
+      (undoBtn = h('button', { title: 'Urungkan goresanku (Ctrl+Z)', onclick: undo }, 'Urungkan')),
       (clearBtn = h('button', { onclick: clearAll }, 'Hapus semua')),
       h('button', { onclick: save }, 'Simpan PNG'),
       h('button', { onclick: () => close() }, 'Tutup (Esc)'));
+    // pemilih warna/ketebalan + urungkan: dimatikan bila hanya boleh melihat
+    tools = [...bar.querySelectorAll('.wb-c, button[title="Penghapus"]'), ...sizes, undoBtn];
     root = h('div', { id: 'wb' }, bar, canvas);
     document.body.append(root);
   }
@@ -246,6 +259,7 @@
     rtc(m) {
       const d = m.data;
       if (d.k === 'sync') { if (hostId() === me) queueSync(m.from); return; }
+      if (m.from !== hostId() && !mayDraw(m.from)) return;
       if (apply(board, d, m.from, hostId())) repaint();
     },
   };

@@ -38,7 +38,7 @@ test('bioskop desktop: berbagi layar meminta suara PC tanpa suara game', async (
   const navigator = { mediaDevices: { getDisplayMedia: async (c) => { asked.push(c.audio); return { getTracks: () => [track], getVideoTracks: () => [track], getAudioTracks: () => [track] }; } } };
   let buttons = [];
   const { C, window } = load('a', { navigator, onEl: (n) => buttons.push(n) });
-  window.DDRoom = { lounge: { stand() {}, table() {}, hands() {}, present() {} } };
+  window.DDRoom = { lounge: { stand() {}, table() {}, hands() {}, present() {}, front() {} } };
   window.dd = { screenSources: async () => [{ id: 'screen:1:0', name: 'Layar' }], pickScreen: async () => false };
   C.setTable('bulat', 32, 'bioskop');
   const click = async (label) => { const b = buttons.filter((n) => n.kids.includes(label)).pop(); b.on.click(); await new Promise((r) => setImmediate(r)); };
@@ -46,6 +46,39 @@ test('bioskop desktop: berbagi layar meminta suara PC tanpa suara game', async (
   await click('Layar');
   assert.strictEqual(asked.length, 1);
   assert.strictEqual(asked[0].restrictOwnAudio, true);
+});
+
+test('layar/papan tulis: hanya guru atau peserta yang diizinkan', async () => {
+  const lounge = { stand() {}, table() {}, hands() {}, present() {}, front() {} };
+  const ask = (C, view) => C.rtc({ from: 'b', kind: 'ice', data: { cls: 1, k: 'view', view } });
+
+  const teacher = load('a');
+  teacher.window.DDRoom = { lounge };
+  teacher.C.setTable('bulat', 24, 'kelas');
+  await ask(teacher.C, 'papan');
+  assert.strictEqual(teacher.C.view, 'layar');
+  teacher.C.grant('b', true);
+  assert.ok(teacher.C.canDraw('b'));
+  await ask(teacher.C, 'papan');
+  assert.strictEqual(teacher.C.view, 'papan');
+  assert.strictEqual(teacher.sent.pop().data.view, 'papan');
+  teacher.C.grant('b', false);
+  await ask(teacher.C, 'layar');
+  assert.strictEqual(teacher.C.view, 'papan');
+  assert.ok(!teacher.C.canDraw('b'));
+
+  // murid: tidak bisa mengubah sendiri; setelah diizinkan hanya meminta ke guru
+  const student = load('b');
+  student.window.DDRoom = { lounge };
+  const state = (editors) => student.C.rtc({ from: 'b', kind: 'ice', data: { cls: 1, k: 'state', mode: 'kelas', view: 'layar', editors } });
+  await state([]);
+  student.sent.length = 0;
+  student.C.setView('papan');
+  assert.strictEqual(student.sent.length, 0);
+  await state(['a']);
+  student.C.setView('papan');
+  assert.strictEqual(student.sent[0].data.k, 'view');
+  assert.strictEqual(student.C.view, 'layar');
 });
 
 test('bioskop: penonton mengikuti tanda cinema dari host', async () => {

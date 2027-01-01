@@ -746,8 +746,9 @@
     const botHex = pantOpt.color !== undefined && c.bottom === DEF.bottom ? '#' + pantOpt.color.toString(16).padStart(6, '0') : c.bottom;
     const shirt = k.M(hex(topHex), 0.8);
     if (c.motif !== 'polos') { shirt.color.set(0xffffff); shirt.map = motifTex(T, c, topHex); }
+    const skin = k.M(hex(c.skin)); skin.userData.sss = true; // gaya HD: subsurface scattering
     Object.assign(k, {
-      fem, shirt, skin: k.M(hex(c.skin)), hm: k.M(hex(c.hairC), 0.6), dark: k.M(0x1a1420, 0.35), white: k.M(0xffffff, 0.4), gold: k.M(0xd9b24c, 0.3, 0.8), denim: k.M(0x3b5b8c, 0.85),
+      fem, shirt, skin, hm: k.M(hex(c.hairC), 0.6), dark: k.M(0x1a1420, 0.35), white: k.M(0xffffff, 0.4), gold: k.M(0xd9b24c, 0.3, 0.8), denim: k.M(0x3b5b8c, 0.85),
       trim: k.M(shade(topHex, 0.14), 0.8), pants: k.M(hex(botHex), 0.85), trimP: k.M(shade(botHex, 0.1), 0.85),
       hat: k.M(hex(c.hatC), 0.7), hatDark: k.M(shade(c.hatC, -0.14), 0.7), glass: k.M(hex(c.glassC), 0.3, 0.4), glassDark: k.M(shade(c.glassC, 0.08), 0.6),
       shoe: k.M(hex(c.shoeC), 0.6), accent: k.M(hex(c.accC), 0.6), backM: k.M(hex(c.backC), 0.7), backDark: k.M(shade(c.backC, -0.14), 0.75),

@@ -40,7 +40,7 @@ jobs:
         run: |
           mkdir -p out
           cd desktop/dist
-          for f in *.exe *.dmg *.AppImage *.deb *.zip; do [ -f "$f" ] && cp "$f" ../../out/ || true; done
+          for f in *.exe *.dmg *.AppImage *.deb *.zip *.blockmap latest*.yml; do [ -f "$f" ] && cp "$f" ../../out/ || true; done
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.os }}

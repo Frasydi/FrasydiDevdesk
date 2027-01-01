@@ -27,6 +27,15 @@ test('pengaturan tersimpan: auto mengikuti rekomendasi, kustom divalidasi', () =
   for (const cfg of Object.values(G.PRESETS)) for (const [k, , opts] of G.FIELDS) assert.ok(opts.some(([v]) => v === cfg[k]), k);
 });
 
+test('gaya grafis: kartun bawaan, HD tersimpan dan opsi HD ada di semua preset', () => {
+  assert.strictEqual(G.resolve(null, 'high').style, 'cartoon');
+  assert.strictEqual(G.resolve({ preset: 'low', style: 'hd' }, 'high').style, 'hd');
+  assert.strictEqual(G.resolve({ style: 'aneh' }, 'high').style, 'cartoon');
+  for (const cfg of Object.values(G.PRESETS)) for (const [k] of G.HD_FIELDS) assert.ok(k in cfg, k);
+  const c = G.resolve({ preset: 'custom', style: 'hd', custom: { hdRays: 2, hdBlur: 9 } }, 'low').cfg;
+  assert.deepStrictEqual([c.hdRays, c.hdBlur], [2, G.PRESETS.low.hdBlur]);
+});
+
 test('jumlah slot lampu bisa diubah tanpa kehilangan sumber cahaya', () => {
   const scene = new T.Scene(), pool = P.createLightPool(T, scene, 5);
   for (let i = 0; i < 10; i++) { const l = pool.add(new T.PointLight(0xffffff, 5, 10)); l.position.x = i; scene.add(l); }

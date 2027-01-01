@@ -9,12 +9,15 @@
 
   const role = () => { const x = M(), R = x && x.room; return R && R.kind === 'house' && x.status === 'online' ? (R.own ? 'host' : 'guest') : ''; };
 
+  // isi mangkuk & robot yang jalan sendiri berubah terus: jangan dianggap perubahan tata letak,
+  // kalau tidak rumah tamu dibangun ulang tiap detik
+  const steady = (k, x) => (k === 'f' ? undefined : x && x.type === 'robot' ? { ...x, p: undefined } : x);
+
   function parts() {
     const V = window.DDRoom && window.DDRoom.visit, v = V && V.data(), D = window.DDDecor && window.DDDecor.data();
     if (!v || !D) return null;
     const a = { layout: v.layout, house: v.house, h: D.h, sign: D.sign };
-    // isi mangkuk berubah terus: jangan dianggap perubahan tata letak
-    return { a: [a, JSON.stringify(a, (k, x) => (k === 'f' ? undefined : x))], b: [{ room: D.room, photos: D.photos }] };
+    return { a: [a, JSON.stringify(a, steady)], b: [{ room: D.room, photos: D.photos }] };
   }
 
   function tick() {
@@ -41,6 +44,17 @@
     }
   }
 
+  // posisi robot: dikirim terpisah tanpa membangun ulang rumah; diulang berkala untuk tamu yang baru menerima tata letak
+  let bots = '', beat = 0;
+  setInterval(() => {
+    const R = window.DDRoom && window.DDRoom.robots;
+    if (!R || role() !== 'host') { bots = ''; return; }
+    const r = R.get(), key = JSON.stringify(r);
+    if (!r.length || (key === bots && ++beat < 8)) return;
+    bots = key; beat = 0;
+    M().players.filter((p) => p.id !== me).forEach((p) => M().send({ t: 'rtc', to: p.id, kind: 'ice', data: { home: 1, k: 'r', r } }));
+  }, 250);
+
   // 25 pesan/dtk: di bawah batas rtc server (60/dtk)
   setInterval(() => { const q = queue.shift(); if (q && role() === 'host') M().send({ t: 'rtc', to: q.to, kind: 'ice', data: q.data }); }, 40);
   setInterval(tick, 1000);
@@ -48,7 +62,7 @@
   function apply(k, json) {
     const v = JSON.parse(json), D = window.DDDecor, V = window.DDRoom && window.DDRoom.visit;
     if (!D || !V) return;
-    const key = k === 'a' ? JSON.stringify(v, (n, x) => (n === 'f' ? undefined : x)) : json;
+    const key = k === 'a' ? JSON.stringify(v, steady) : json;
     if (applied[k] === key) return;
     if (k === 'a') { D.apply({ h: v.h, sign: v.sign }); V.update(v.layout, v.house); } else D.apply({ room: v.room, photos: v.photos });
     applied[k] = key;
@@ -58,6 +72,7 @@
   window.DDHomeSync = {
     rtc(msg) {
       const d = msg.data;
+      if (d.k === 'r') { if (role() === 'guest' && Array.isArray(d.r) && d.r.every(Array.isArray) && window.DDRoom.robots) window.DDRoom.robots.set(d.r); return; }
       if (role() !== 'guest' || !(d.k === 'a' || d.k === 'b') || !(d.n > 0 && d.n <= MAXN) || !(d.i >= 0 && d.i < d.n) || typeof d.s !== 'string') return;
       let b = buf.get(d.k);
       if (!b || b.id !== d.id || b.from !== msg.from) { b = { id: d.id, from: msg.from, got: 0, s: new Array(d.n) }; buf.set(d.k, b); }

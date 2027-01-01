@@ -8,11 +8,20 @@
     high: { res: 1, adaptive: true, fps: 0, aa: 'msaa2', shadow: 2048, ao: 2, bloom: 1, env: true, grade: true, vignette: true, sharpen: true, mirror: 'med', lights: 5, aniso: 8 },
     ultra: { res: 1.25, adaptive: true, fps: 0, aa: 'msaa4', shadow: 4096, ao: 2, bloom: 2, env: true, grade: true, vignette: true, sharpen: true, mirror: 'high', lights: 8, aniso: 16 },
   };
+  const HD = {
+    low: { hdMat: 1, hdSky: true, hdSoft: false, hdReflect: 0, hdParticles: false, hdSss: false, hdRays: 0, hdBlur: 0 },
+    medium: { hdMat: 1, hdSky: true, hdSoft: true, hdReflect: 0, hdParticles: true, hdSss: true, hdRays: 0, hdBlur: 0 },
+    high: { hdMat: 2, hdSky: true, hdSoft: true, hdReflect: 1, hdParticles: true, hdSss: true, hdRays: 1, hdBlur: 1 },
+    ultra: { hdMat: 2, hdSky: true, hdSoft: true, hdReflect: 2, hdParticles: true, hdSss: true, hdRays: 2, hdBlur: 2 },
+  };
+  for (const k of Object.keys(PRESETS)) Object.assign(PRESETS[k], HD[k]);
   const NAMES = { low: 'Rendah', medium: 'Sedang', high: 'Tinggi', ultra: 'Ultra' };
   const ORDER = ['low', 'medium', 'high', 'ultra'];
+  const STYLES = [['cartoon', 'Kartun'], ['hd', 'HD (realistis)']];
   const onOff = [[true, 'Aktif'], [false, 'Mati']];
+  const level = [[0, 'Mati'], [1, 'Normal'], [2, 'Tinggi']];
   // [kunci, judul, [[nilai, label]]]
-  const FIELDS = [
+  const BASE_FIELDS = [
     ['res', 'Skala resolusi', [[0.6, '60%'], [0.75, '75%'], [1, '100%'], [1.25, '125%'], [1.5, '150% (supersampling)']]],
     ['adaptive', 'Resolusi otomatis saat berat', onOff],
     ['fps', 'Batas FPS', [[0, 'Ikut layar (VSync)'], [30, '30 (seperti konsol)'], [60, '60'], [120, '120']]],
@@ -28,8 +37,18 @@
     ['lights', 'Lampu dinamis', [[3, '3'], [5, '5'], [8, '8']]],
     ['aniso', 'Filter tekstur (anisotropic)', [[1, '1x'], [4, '4x'], [8, '8x'], [16, '16x']]],
   ];
-
-  /* ---------- deteksi perangkat ---------- */
+  // opsi khusus gaya HD (hanya tampil bila gaya HD dipilih)
+  const HD_FIELDS = [
+    ['hdMat', 'HD: detail material (noise, normal, roughness)', [[0, 'Mati'], [1, 'Normal'], [2, 'Detail tinggi']]],
+    ['hdSky', 'HD: langit HDRI', onOff],
+    ['hdSoft', 'HD: bayangan lembut', onOff],
+    ['hdReflect', 'HD: pantulan lantai (planar)', level],
+    ['hdParticles', 'HD: partikel (kunang-kunang malam)', onOff],
+    ['hdSss', 'HD: subsurface scattering (kulit)', onOff],
+    ['hdRays', 'HD: cahaya volumetrik', level],
+    ['hdBlur', 'HD: motion blur', level],
+  ];
+  const FIELDS = BASE_FIELDS.concat(HD_FIELDS);
   // tingkat GPU dari nama renderer WebGL: 0 = rendah ... 3 = ultra
   function gpuTier(name) {
     const s = String(name || '').toLowerCase();
@@ -95,7 +114,7 @@
   function resolve(saved, rec) {
     const s = saved || {}, preset = s.preset === 'custom' || PRESETS[s.preset] ? s.preset : 'auto';
     const cfg = preset === 'custom' ? clean(s.custom, PRESETS[rec]) : { ...PRESETS[preset === 'auto' ? rec : preset] };
-    return { preset, cfg, showFps: !!s.showFps };
+    return { preset, cfg, showFps: !!s.showFps, style: s.style === 'hd' ? 'hd' : 'cartoon' };
   }
 
   function create(gl, onChange) {
@@ -104,7 +123,7 @@
     try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { saved = null; }
     let state = resolve(saved, rec), host = null;
     const commit = (next) => {
-      saved = next; state = resolve(saved, rec);
+      saved = { ...next, style: next.style || state.style }; state = resolve(saved, rec);
       try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* abaikan */ }
       render(); onChange(state);
     };
@@ -122,10 +141,18 @@
       const ram = hw.memory ? (hw.memory >= 8 ? '≥8' : hw.memory) + ' GB RAM' : '';
       host.appendChild(el('span', [shortGpu(hw.gpu) || 'GPU tidak dikenal', hw.cores ? hw.cores + ' thread' : '', ram, hw.width + '×' + hw.height].filter(Boolean).join(' · ') + ' — disarankan: ' + NAMES[rec], 'gfx-hw'));
       if (/intel/i.test(hw.gpu) && !/arc/i.test(hw.gpu)) host.appendChild(el('p', 'Aplikasi memakai GPU Intel. Bila laptop punya GPU NVIDIA/AMD, pilih "High performance" di Windows → Settings → Display → Graphics.'));
+      // bentuk benda dibangun saat aplikasi dimuat, jadi ganti gaya baru mengubah bentuk setelah muat ulang
+      if (window.DDGeo && window.DDGeo.active !== (state.style === 'hd')) {
+        host.appendChild(el('p', 'Bentuk benda ' + (state.style === 'hd' ? 'HD' : 'kartun') + ' diterapkan setelah aplikasi dimuat ulang.'));
+        const btn = el('button', 'Muat ulang sekarang');
+        btn.addEventListener('click', () => { if (window.confirm('Muat ulang DevDesk sekarang? Sesi yang sedang berjalan (mis. meeting) akan terputus.')) window.location.reload(); });
+        host.appendChild(btn);
+      }
       const grid = el('div', '', 'gfx-grid');
+      grid.appendChild(select('Gaya grafis', STYLES, state.style, (v) => commit({ ...saved, preset: state.preset, custom: state.cfg, style: v })));
       const presets = [['auto', 'Otomatis (' + NAMES[rec] + ')'], ...ORDER.map((k) => [k, NAMES[k]]), ['custom', 'Kustom']];
       grid.appendChild(select('Preset', presets, state.preset, (v) => commit({ preset: v, custom: state.cfg, showFps: state.showFps })));
-      for (const [k, title, opts] of FIELDS) {
+      for (const [k, title, opts] of state.style === 'hd' ? FIELDS : BASE_FIELDS) {
         grid.appendChild(select(title, opts, state.cfg[k], (v) => commit({ preset: 'custom', custom: { ...state.cfg, [k]: v }, showFps: state.showFps })));
       }
       grid.appendChild(select('Penghitung FPS', onOff, state.showFps, (v) => commit({ ...saved, showFps: v })));
@@ -134,12 +161,15 @@
     return {
       get cfg() { return state.cfg; },
       get showFps() { return state.showFps; },
+      get style() { return state.style; },
+      // shader HD gagal di GPU ini: kembali ke gaya kartun dan simpan
+      forceCartoon() { if (state.style !== 'cartoon') commit({ ...saved, style: 'cartoon' }); },
       hardware: hw, recommended: rec,
       settings(target) { host = target; render(); },
     };
   }
 
-  const api = { PRESETS, FIELDS, gpuTier, recommend, resolve, shortGpu, create };
+  const api = { PRESETS, FIELDS, BASE_FIELDS, HD_FIELDS, gpuTier, recommend, resolve, shortGpu, create };
   if (typeof window !== 'undefined') window.DDGfx = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

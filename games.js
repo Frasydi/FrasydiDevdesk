@@ -353,32 +353,40 @@
   function rtc(msg) {
     const d = msg.data, r = role();
     if (typeof d.id !== 'string' || d.id.length > 40) return;
+    if (d.k === 'sp') { if (window.DDSports) window.DDSports.rtc(msg); return; }
+    if (d.k === 'pt') { if (window.DDPartyApp) window.DDPartyApp.rtc(msg); return; }
     if (d.k === 'op') { if (r === 'host') hostOp(d.id, msg.from, d.op); return; }
     if (r !== 'guest') return;
     if (d.k === 'chess' && validSt(d.st)) {
-      const t = get(theirs.chess, d.id, newTable), moved = t.st.b !== d.st.b;
+      const t = get(theirs.chess, d.id, newTable);
       Object.assign(t, { st: d.st, w: d.w, b: d.b, wn: String(d.wn || ''), bn: String(d.bn || '') });
-      if (moved && window.SFX) window.SFX.click();
       changed();
     } else if (d.k === 'ball' && [d.x, d.z, d.vx, d.vz].every(Number.isFinite) && Array.isArray(d.s)) {
       const o = get(theirs.balls, d.id, newBall), s = [d.s[0] | 0, d.s[1] | 0];
-      if (s[0] + s[1] > o.s[0] + o.s[1] && o.tx !== undefined) goalSound();
+      if (s[0] + s[1] > o.s[0] + o.s[1] && o.tx !== undefined) sound('goal');
+      else if (o.tx !== undefined) kickSound(o, Math.hypot(o.vx, o.vz), Math.hypot(d.vx, d.vz));
       Object.assign(o, { tx: d.x, tz: d.z, vx: d.vx, vz: d.vz, s });
     }
   }
 
   function joined(id) {
+    if (window.DDSports) window.DDSports.joined(id);
+    if (window.DDPartyApp) window.DDPartyApp.joined(id);
     me = id; theirs.chess.clear(); theirs.balls.clear(); dirty.clear();
     own.chess.forEach((t) => { t.w = t.b = null; t.wn = t.bn = ''; });
     close(); rev++;
   }
   function add(id) {
+    if (window.DDSports) window.DDSports.add(id);
+    if (window.DDPartyApp) window.DDPartyApp.add(id);
     if (role() !== 'host') return;
     own.chess.forEach((t, k) => send(id, tableData(k, t)));
     own.balls.forEach((o, k) => send(id, ballData(k, o)));
     renderPanel();
   }
   function leave(id) {
+    if (window.DDSports) window.DDSports.leave(id);
+    if (window.DDPartyApp) window.DDPartyApp.leave(id);
     if (role() !== 'host') { renderPanel(); return; }
     own.chess.forEach((t, k) => {
       if (tableOp(t, id, '', { a: 'leave' })) { others().forEach((to) => { if (to !== id) send(to, tableData(k, t)); }); rev++; }
@@ -386,7 +394,21 @@
     renderPanel();
   }
 
-  const goalSound = () => { const S = window.SFX; if (S && S.toggle) S.toggle(); };
+  const sound = (name, k) => { const S = window.SFX; if (S && S.play) S.play(name, k); };
+  // bola yang mendadak lebih cepat berarti baru ditendang
+  function kickSound(o, before, after) {
+    const now = Date.now();
+    if (after - before > 0.8 && !(now - o.kickAt < 150)) { o.kickAt = now; sound('kick', after / PITCH.max); }
+  }
+  function chessSound(e, st) {
+    const was = e.lastBoard; e.lastBoard = st.b;
+    if (!was || was === st.b) return;
+    const count = (b) => b.replace(/\./g, '').length;
+    if (count(st.b) > count(was)) return; // papan disusun ulang
+    sound(count(st.b) < count(was) ? 'capture' : 'piece');
+    const res = status(st);
+    if (res === 'check') sound('alert'); else if (res === 'mate') sound('win');
+  }
 
   /* ---------- tiap frame: simulasi bola, gambar papan ---------- */
   const score = document.createElement('div'); score.className = 'gscore'; document.body.append(score);
@@ -402,6 +424,7 @@
         if (e.gameRev !== rev) {
           e.gameRev = rev;
           const st = get(S.chess, e.id, newTable).st, m = e.g.getObjectByName('chessboard');
+          chessSound(e, st);
           setBoard(e.g, st);
           if (m) drawBoard(m.material.map, st, mine ? sel : -1, mine && sel >= 0 ? legalMoves(st, sel) : []);
           redraw = true;
@@ -422,8 +445,9 @@
         } else {
           const kick = [{ x: lx, z: lz, v: self.v }];
           guests.forEach((id) => { const q = at(id); if (q) { const [x, z] = local(q.x, q.z); kick.push({ x, z, v: 2.8 }); } });
+          const speed = Math.hypot(o.vx, o.vz);
           if (stepBall(o, dt, kick)) dirty.add(e.id);
-          if (o.goal) { o.goal = false; goalSound(); }
+          if (o.goal) { o.goal = false; sound('goal'); } else kickSound(o, speed, Math.hypot(o.vx, o.vz));
         }
         const b = g.getObjectByName('ball');
         if (b) {
@@ -464,7 +488,7 @@
     const res = status(st), both = ready(t), over = res === 'mate' || res === 'stalemate' || res === 'draw';
     return { r, t, st, seat, res, both, over, mine: both && !over && seat === st.t };
   }
-  function move(f, to, p) { sel = -1; promo = null; act(openId, { a: 'move', f, to, p }); if (window.SFX) window.SFX.click(); changed(); }
+  function move(f, to, p) { sel = -1; promo = null; act(openId, { a: 'move', f, to, p }); changed(); }
   // klik di meja 3D
   function click(ray) {
     if (!openId || !openEnt) return;

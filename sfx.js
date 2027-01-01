@@ -131,8 +131,64 @@ const SFX = (() => {
     }
   }
 
+  // efek permainan: dirakit dari tone/noise, k = kekuatan 0..1
+  const notes = (list, gap, o = {}) => list.forEach((f, i) => tone(f, o.dur || gap * 1.6, { type: 'triangle', vol: 0.09, ...o, at: (o.at || 0) + i * gap }));
+  const knock = (f, vol, at = 0) => { tone(f, 0.06, { type: 'triangle', vol, to: f * 0.6, at }); noise(0.03, { type: 'highpass', f: 2000, vol: vol * 0.6, at }); };
+  const GAME = {
+    win: () => notes([523, 659, 784, 1047, 784, 1047], 0.11),
+    lose: () => notes([392, 330, 262, 196], 0.16, { type: 'sawtooth', vol: 0.05 }),
+    alert: () => notes([880, 880], 0.13, { type: 'square', vol: 0.05, dur: 0.09 }),
+    // biliar, karambol, tenis meja, catur, bola
+    cue: (k) => { knock(700, 0.1 + 0.12 * k); noise(0.05, { f: 900, vol: 0.1 }); },
+    clack: (k) => { tone(2300 + Math.random() * 300, 0.035, { vol: 0.04 + 0.08 * k, to: 1500 }); noise(0.015, { type: 'highpass', f: 3000, vol: 0.05 }); },
+    pocket: () => { knock(220, 0.16); noise(0.25, { f: 500, to: 120, vol: 0.12, at: 0.05 }); },
+    flick: () => { knock(1200, 0.08); noise(0.2, { type: 'bandpass', f: 1800, to: 600, vol: 0.06, at: 0.02 }); },
+    paddle: () => knock(950, 0.14),
+    table: () => knock(1700, 0.08),
+    piece: () => knock(420, 0.16),
+    capture: () => { knock(420, 0.16); knock(300, 0.14, 0.09); },
+    kick: (k) => { tone(150, 0.12, { vol: 0.1 + 0.15 * k, to: 55 }); noise(0.06, { f: 700, vol: 0.1 }); },
+    goal: () => { noise(1.6, { type: 'bandpass', f: 900, to: 1500, q: 0.5, vol: 0.16 }); notes([659, 784, 1047], 0.14); },
+    // ular tangga
+    dice: () => { for (let i = 0; i < 6; i++) knock(1400 + Math.random() * 900, 0.05, i * 0.055 + Math.random() * 0.02); },
+    dicehit: (k) => { knock(600 + Math.random() * 200, 0.06 + 0.1 * k); },
+    hop: () => tone(420, 0.09, { type: 'triangle', vol: 0.09, to: 680 }),
+    ladder: () => notes([392, 440, 523, 587, 659, 784, 880], 0.08),
+    snake: () => { tone(700, 0.9, { type: 'sawtooth', vol: 0.05, to: 110 }); noise(0.9, { type: 'highpass', f: 4000, vol: 0.06 }); },
+    // kartu
+    card: () => { noise(0.09, { type: 'bandpass', f: 2600, to: 900, q: 1, vol: 0.14 }); knock(260, 0.05, 0.08); },
+    deal: () => noise(0.13, { type: 'bandpass', f: 900, to: 3400, q: 1.5, vol: 0.12 }),
+    // masak
+    chop: () => { knock(260, 0.16); noise(0.04, { type: 'highpass', f: 2500, vol: 0.09 }); },
+    peel: () => noise(0.16, { type: 'bandpass', f: 3500, to: 1800, q: 2, vol: 0.09 }),
+    shake: () => { noise(0.05, { type: 'highpass', f: 5000, vol: 0.08 }); noise(0.05, { type: 'highpass', f: 5500, vol: 0.07, at: 0.08 }); },
+    stir: () => { noise(0.28, { type: 'bandpass', f: 700, to: 1300, q: 2, vol: 0.08 }); tone(1900, 0.04, { vol: 0.03 }); },
+    blend: () => { tone(110, 0.3, { type: 'sawtooth', vol: 0.07, to: 190 }); noise(0.3, { type: 'bandpass', f: 1500, q: 0.8, vol: 0.1 }); },
+    sizzle: () => noise(0.9, { type: 'highpass', f: 3800, vol: 0.06 }),
+    bubble: () => { for (let i = 0; i < 5; i++) tone(180 + Math.random() * 160, 0.07, { vol: 0.05, to: 420, at: i * 0.16 }); },
+    ding: () => { tone(1568, 0.8, { vol: 0.11 }); tone(2093, 0.9, { vol: 0.07, at: 0.12 }); },
+    burnt: () => { noise(0.8, { f: 900, to: 150, vol: 0.14 }); notes([233, 175], 0.25, { type: 'sawtooth', vol: 0.05 }); },
+    // balapan RC
+    beep: () => tone(660, 0.18, { type: 'square', vol: 0.06 }),
+    go: () => tone(1320, 0.5, { type: 'square', vol: 0.07 }),
+    motor: (k) => tone(90 + 260 * k, 0.11, { type: 'sawtooth', vol: 0.018 + 0.017 * k, to: 100 + 270 * k }),
+    boost: () => { noise(0.6, { type: 'bandpass', f: 500, to: 4000, q: 2, vol: 0.14 }); tone(200, 0.5, { type: 'sawtooth', vol: 0.04, to: 900 }); },
+    crash: () => { noise(0.18, { f: 400, to: 120, vol: 0.2 }); knock(130, 0.12); },
+    lap: () => notes([784, 1047, 1319], 0.09),
+    // mancing, kebun, kucing & robot
+    cast: () => { noise(0.35, { type: 'bandpass', f: 600, to: 2800, q: 2, vol: 0.1 }); tone(500, 0.1, { vol: 0.08, to: 180, at: 0.4 }); noise(0.15, { f: 900, to: 200, vol: 0.12, at: 0.4 }); },
+    splash: () => { noise(0.3, { type: 'bandpass', f: 1400, to: 300, q: 0.8, vol: 0.2 }); notes([1175, 1568], 0.1, { at: 0.08 }); },
+    catch: () => { noise(0.35, { f: 2500, to: 300, vol: 0.14 }); notes([587, 740, 880, 1175], 0.09, { at: 0.15 }); },
+    miss: () => notes([300, 220], 0.14),
+    dig: () => { noise(0.14, { f: 700, to: 200, vol: 0.18 }); noise(0.12, { f: 600, to: 180, vol: 0.14, at: 0.18 }); },
+    harvest: () => { noise(0.08, { type: 'highpass', f: 2000, vol: 0.1 }); notes([659, 880, 1109], 0.08, { at: 0.06 }); },
+    robot: () => { [880, 1320, 660, 1760, 990].forEach((f, i) => tone(f, 0.07, { type: 'square', vol: 0.04, at: i * 0.08 })); },
+  };
+
   const api = {
     get muted() { return muted; },
+    play(name, k = 1) { if (Object.hasOwn(GAME, name)) GAME[name](Math.max(0, Math.min(1, k))); },
+    get games() { return Object.keys(GAME); },
     unlock() { if (!init()) return; if (ctx.state === 'suspended' && !bg) ctx.resume(); syncAmbient(); },
     // aplikasi di latar belakang: semua SFX (termasuk dengung ruangan) diam, preferensi mute user tidak diubah
     background(on) { bg = on; if (ctx) (on ? ctx.suspend() : ctx.resume()).catch(() => {}); },
@@ -162,7 +218,19 @@ const SFX = (() => {
         return muted;
       });
     },
-    step(run) { noise(0.07, { f: run ? 520 : 380, q: 0.9, vol: run ? 0.22 : 0.15 }); tone(run ? 95 : 80, 0.06, { vol: 0.08, to: 45 }); },
+    // surface: 'print' (tanah) atau 'splash' (genangan), selain itu lantai/rumput biasa
+    step(run, surface) {
+      const k = run ? 1.25 : 1;
+      if (surface === 'splash') {
+        noise(0.22, { type: 'bandpass', f: 2600, to: 700, q: 0.8, vol: 0.24 * k });
+        noise(0.12, { type: 'highpass', f: 3800, vol: 0.07 * k, at: 0.03 });
+        tone(320, 0.09, { vol: 0.07 * k, to: 760, at: 0.05 });
+      } else if (surface === 'print') {
+        noise(0.12, { f: 950, to: 240, q: 0.6, vol: 0.24 * k });
+        for (let i = 0; i < 3; i++) noise(0.025, { type: 'bandpass', f: 1500 + Math.random() * 900, q: 3, vol: 0.09 * k, at: 0.015 + i * 0.028 });
+        tone(70, 0.08, { vol: 0.09 * k, to: 40 });
+      } else { noise(0.07, { f: run ? 520 : 380, q: 0.9, vol: run ? 0.22 : 0.15 }); tone(run ? 95 : 80, 0.06, { vol: 0.08, to: 45 }); }
+    },
     hover() { tone(1250, 0.07, { type: 'triangle', vol: 0.05 }); },
     open() { noise(0.45, { type: 'bandpass', f: 300, to: 3200, q: 1.2, vol: 0.18 }); tone(523, 0.35, { vol: 0.1, at: 0.28 }); tone(784, 0.45, { vol: 0.09, at: 0.38 }); tone(1047, 0.5, { vol: 0.06, at: 0.48 }); },
     close() { noise(0.3, { type: 'bandpass', f: 2600, to: 260, q: 1.2, vol: 0.14 }); tone(784, 0.2, { vol: 0.08 }); tone(523, 0.3, { vol: 0.08, at: 0.1 }); },
@@ -185,3 +253,5 @@ const SFX = (() => {
   else document.addEventListener('visibilitychange', () => api.background(document.hidden));
   return api;
 })();
+// `const` di level atas tidak menjadi properti window, padahal modul permainan memanggil window.SFX
+window.SFX = SFX;

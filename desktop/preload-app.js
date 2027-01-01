@@ -29,6 +29,7 @@ window.dd = {
   screenSources: inv('screen:sources'),
   pickScreen: inv('screen:pick'),
   log: (line) => ipcRenderer.send('dd:log', line),
+  update: { get: inv('upd:get'), install: inv('upd:install'), onState: sub('upd:state') },
   onBackground: sub('win:background'),
   voice: { room: (on) => ipcRenderer.send('voice:room', !!on) },
   vcam: (on) => ipcRenderer.send('vcam:on', !!on),

@@ -35,6 +35,19 @@
   const MAIN_SHELF = 'stack';
   const shelfOf = (meta, ids) => (meta.shelf && ids.includes(meta.shelf) ? meta.shelf : MAIN_SHELF);
   const fileSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+  // susunan punggung buku di rak; rows = [[y, x0, x1]] menurut urutan diisi, buku yang tidak muat tidak digambar
+  function shelfSlots(books, rows, k = 1) {
+    const out = [];
+    let r = 0, x = rows[0][1];
+    for (const b of books) {
+      const t = clamp(0.035 + (b.pages || 0) / 4000, 0.035, 0.075) * k, h = (0.26 + ([...String(b.id)].reduce((n, c) => n + c.charCodeAt(0), 0) % 9) * 0.01) * k;
+      while (r < rows.length && x + t > rows[r][2]) { r++; if (r < rows.length) x = rows[r][1]; }
+      if (r >= rows.length) break;
+      out.push({ book: b, x: x + t / 2, y: rows[r][0], t, h });
+      x += t + 0.008;
+    }
+    return out;
+  }
 
   const PAL = ['#7c2d3a', '#1f4e79', '#2f6b45', '#8a5a14', '#4b3b78', '#1f6f6b', '#8b3a1d', '#374151'];
   const BASE = () => new URL('lib/pdfjs/', document.baseURI).href;
@@ -67,6 +80,14 @@
     put: (meta) => tx(['meta'], 'readwrite', (t) => { t.objectStore('meta').put(meta); }),
     del: (id) => tx(['meta', 'files'], 'readwrite', (t) => { t.objectStore('meta').delete(id); t.objectStore('files').delete(id); }),
   };
+  // selama bertamu, rak membaca dari tuan rumah (bookshare.js); null = kembali ke bukuku
+  let remote = null;
+  const source = () => remote || store;
+  function setRemote(next) {
+    if (remote === next) return;
+    remote = next;
+    dispatchEvent(new CustomEvent('dd:books', { detail: 'source' }));
+  }
 
   /* ---------- gambar halaman & sampul ---------- */
   const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
@@ -162,9 +183,37 @@
     let at = null, shelfNow = null; // null = tampilkan semua buku (mis. saat bertamu)
     const mine = () => (shelfNow ? list.filter((m) => shelfOf(m, shelfNow.ids) === shelfNow.id) : list);
 
+    /* ----- letak buku: di rak (at kosong), di atas meja (at), atau di tangan ----- */
+    const guestAt = new Map(); // bertamu: buku tuan rumah hanya dipindah di layar sendiri
+    const atOf = (m) => (remote && guestAt.has(m.id) ? guestAt.get(m.id) : m.at) || null;
+    const changed = () => o.onChange(list.map((m) => ({ id: m.id, title: m.title, color: m.color, pages: m.pages, shelf: m.shelf, at: atOf(m), held: !!(rd && rd.carry && rd.meta.id === m.id) })));
+    function setSpot(id, patch) {
+      const listed = list.find((m) => m.id === id);
+      if (remote) guestAt.set(id, patch.at);
+      else {
+        [listed, rd && rd.meta.id === id ? rd.meta : null].forEach((m) => { if (m) Object.assign(m, patch); });
+        const meta = rd && rd.meta.id === id ? rd.meta : listed;
+        if (meta) store.put(meta).catch(() => {});
+      }
+      changed();
+    }
+    function place(at) {
+      if (!rd || !rd.carry) return false;
+      setSpot(rd.meta.id, { at }); putAway();
+      return true;
+    }
+    function shelve(shelf) {
+      if (!rd || !rd.carry) return false;
+      setSpot(rd.meta.id, { shelf, at: null }); putAway();
+      return true;
+    }
+    async function take(id) { const m = list.find((x) => x.id === id); return !!m && (await carry(m, true)) !== false; }
+    // meja dipindah atau dihapus: bukunya kembali ke rak
+    function unsupported(ok) { list.filter((m) => atOf(m) && !ok(atOf(m))).forEach((m) => setSpot(m.id, { at: null })); }
+
     async function refresh() {
-      try { list = await store.list(); } catch (e) { list = []; say('Penyimpanan buku tidak bisa dibuka: ' + (e && e.message)); }
-      o.onChange(list.filter((m) => shelfOf(m, shelfNow ? shelfNow.ids : [m.shelf]) === MAIN_SHELF));
+      try { list = await source().list(); } catch (e) { list = []; say('Penyimpanan buku tidak bisa dibuka: ' + (e && e.message)); }
+      changed();
       screen.redraw();
     }
 
@@ -227,11 +276,11 @@
 
     function drawLibrary(ui) {
       const books = mine();
-      ui.label('title', (shelfNow ? shelfNow.name : 'Perpustakaan') + ' · ' + books.length + ' buku', { x: -310, y: 305, z: 20, w: 340, h: 48, d: 20, size: 24, bg: '#5a3d26', color: '#fdf6e3' });
-      ui.button('pick', { x: -20, y: 305, z: 20, w: 200, h: 48, label: '+ Tambah PDF', color: '#15803d', size: 22, onClick: () => picker.click() });
+      ui.label('title', (shelfNow ? shelfNow.name : 'Perpustakaan') + (remote ? ' tuan rumah' : '') + ' · ' + books.length + ' buku', { x: -310, y: 305, z: 20, w: 340, h: 48, d: 20, size: 24, bg: '#5a3d26', color: '#fdf6e3' });
+      if (!remote) ui.button('pick', { x: -20, y: 305, z: 20, w: 200, h: 48, label: '+ Tambah PDF', color: '#15803d', size: 22, onClick: () => picker.click() });
       if (openStack) ui.button('stack', { x: 230, y: 305, z: 20, w: 240, h: 48, label: 'Tech Stack halaman', size: 21, onClick: () => { const f = openStack; close(); f(); } });
       ui.button('close', { x: 430, y: 305, z: 20, w: 110, h: 48, label: '✕ Tutup', size: 22, color: '#7f1d1d', onClick: close });
-      ui.label('hint', message || 'Klik buku untuk mengambilnya · seret & lepas PDF ke sini', { x: -180, y: 253, z: 0, w: 580, h: 32, size: 17, color: message ? '#fca5a5' : '#cbd5e1' });
+      ui.label('hint', message || (remote ? 'Klik buku untuk mengambilnya · hanya bisa dibaca' : 'Klik buku untuk mengambilnya · seret & lepas PDF ke sini'), { x: -180, y: 253, z: 0, w: 580, h: 32, size: 17, color: message ? '#fca5a5' : '#cbd5e1' });
       drawQueue(ui);
 
       // lemari kayu
@@ -242,7 +291,7 @@
 
       libPage = clamp(libPage, 0, pageCount() - 1);
       const cur = books.find((m) => m.id === selected) || books.find((m) => m.id === carriedId());
-      if (!books.length) ui.label('empty', 'Rak masih kosong. Tambahkan PDF pertamamu.', { x: -180, y: 110, z: 40, w: 500, h: 56, size: 23 });
+      if (!books.length) ui.label('empty', remote ? remote.status || 'Rak tuan rumah masih kosong.' : 'Rak masih kosong. Tambahkan PDF pertamamu.', { x: -180, y: 110, z: 40, w: 500, h: 56, size: 23 });
       const page = books.slice(libPage * PER_PAGE, (libPage + 1) * PER_PAGE);
       if (cur && !page.includes(cur)) page.push(cur);
       let x = -470;
@@ -270,10 +319,11 @@
 
       const carried = cur.id === carriedId(), last = cur.lastPage || 1;
       ui.label('cur-title', cur.title, { x: 320, y: -68, z: 90, w: 320, h: 36, size: 20 });
-      ui.label('cur-info', (carried ? 'Dibawa · ' : '') + cur.pages + ' halaman' + (last > 1 ? ' · hal. ' + last : ''), { x: 320, y: -104, z: 90, w: 320, h: 28, size: 16, color: '#94a3b8' });
+      ui.label('cur-info', (carried ? 'Dibawa · ' : atOf(cur) ? 'Di atas meja · ' : '') + cur.pages + ' halaman' + (last > 1 ? ' · hal. ' + last : ''), { x: 320, y: -104, z: 90, w: 320, h: 28, size: 16, color: '#94a3b8' });
       const act = (id, y, text, fn, color) => ui.button(id, { x: 320, y, z: 110, w: 300, h: 46, label: text, color, size: 21, onClick: fn });
       act('read', -148, 'Baca', () => read(cur), '#4c5fd5');
       act('carry', -200, carried ? 'Taruh' : 'Bawa sambil jalan', () => { if (carried) putAway(); else carry(cur); });
+      if (remote) return;
       act('cover', -252, 'Atur sampul', () => editCover(cur));
       act('delete', -304, sureId === cur.id ? 'Yakin hapus?' : 'Hapus', () => remove(cur), '#7f1d1d');
     }
@@ -305,6 +355,7 @@
     }
     // satu per satu supaya PDF besar tidak diurai bersamaan
     function importFiles(files) {
+      if (remote) return chain;
       files.forEach((file) => {
         const job = { name: file.name.replace(/\.pdf$/i, ''), size: file.size || 0, state: 'wait', shelf: shelfNow ? shelfNow.id : MAIN_SHELF };
         jobs.push(job);
@@ -534,7 +585,8 @@
       pageText.textContent = text;
       if (pages.length && document.activeElement !== slider) slider.value = pages[pages.length - 1];
     }
-    const persist = () => { clearTimeout(saveT); if (rd) store.put(rd.meta).catch(() => {}); };
+    // buku ditulis balik ke sumber asalnya, jadi posisi baca buku tuan rumah tidak masuk ke rakku
+    const persist = () => { clearTimeout(saveT); if (rd) rd.from.put(rd.meta).catch(() => {}); };
     function remember(s) {
       if (s < 0) return;
       rd.meta.lastPage = spreadPages(s, rd.meta.pages).find(Boolean) || 1;
@@ -561,23 +613,26 @@
       rd.dirty = true; rd.sharpAt = performance.now() + 250;
     }
 
-    async function load(meta) {
+    // bg = dimuat tanpa layar terbuka (diambil dari meja)
+    async function load(meta, bg) {
       if (rd && rd.meta.id === meta.id) return true;
       const me = ++token; say('Membuka buku…');
+      const from = source();
       let pdf = null, cover = null;
       try {
-        const blob = await store.file(meta.id);
+        const blob = await from.file(meta.id, (part) => { if (me === token) say('Mengunduh buku… ' + Math.floor(part * 100) + '%'); });
+        if (me !== token) return false;
         pdf = await openPdf(blob);
-        cover = await blobCanvas(meta.cover);
+        cover = meta.cover ? await blobCanvas(meta.cover) : textCover(meta.title, meta.color, meta.aspect);
       } catch (e) { closePdf(pdf); say('Buku gagal dibuka: ' + ((e && e.message) || e)); return false; }
-      if (me !== token || !active) { closePdf(pdf); return false; }
+      if (me !== token || (!active && !bg)) { closePdf(pdf); return false; }
       say(''); unload();
       if (!sc) sc = buildScene();
       const coverTex = new T.CanvasTexture(cover); coverTex.colorSpace = T.SRGBColorSpace; coverTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
       const tint = new T.Color(meta.color);
       sc.boardL.material.color.copy(tint); sc.boardR.material.color.copy(tint);
       const endpaper = paperTex('#' + tint.clone().lerp(new T.Color('#f3ecdc'), 0.72).getHexString());
-      rd = { meta: { ...meta }, pdf, cover: coverTex, endpaper, W: H * meta.aspect, s: -1, flip: null, cache: new Map(), busy: false, zoom: 1, pan: { x: 0, y: 0 }, cam: { x: H * meta.aspect / 2, y: 0, d: 0 }, dirty: true, sharpAt: 0, texH: 0, carry: false };
+      rd = { from, meta: { ...meta }, pdf, cover: coverTex, endpaper, W: H * meta.aspect, s: -1, flip: null, cache: new Map(), busy: false, zoom: 1, pan: { x: 0, y: 0 }, cam: { x: H * meta.aspect / 2, y: 0, d: 0 }, dirty: true, sharpAt: 0, texH: 0, carry: false };
       return true;
     }
     async function read(meta) { if (await load(meta)) enterReader(); }
@@ -599,7 +654,7 @@
       const prev = keyed('chevron-left', '', 'Q', () => flip(-1)), next = keyed('chevron-right', '', 'R', () => flip(1));
       prev.title = 'Halaman sebelumnya'; next.title = 'Halaman berikutnya';
       sizeBtn = keyed('search', 'Besarkan', 'H', () => resizeHeld());
-      heldBar.replaceChildren(prev, heldText, next, sizeBtn, keyed('expand', 'Layar penuh', 'Enter', () => expand()), keyed('undo', 'Taruh', 'K', () => putAway()));
+      heldBar.replaceChildren(prev, heldText, next, sizeBtn, keyed('expand', 'Layar penuh', 'Enter', () => expand()), el('small', '', 'Bidik meja / rak lalu E untuk menaruh'));
     }
     buildBar(); document.body.append(heldBar);
     const hud = (show) => heldBar.classList.toggle('on', !!show && !!(rd && rd.carry) && !active);
@@ -612,10 +667,11 @@
       if (rd.flip) { rd.s = rd.flip.to; rd.flip = null; }
       rd.cam.d = 0; rd.dirty = true; rd.texH = handHeight(); label(); pump();
     }
-    async function carry(meta) {
-      if (meta && !(await load(meta))) return;
-      if (!rd) return;
+    async function carry(meta, bg) {
+      if (meta && !(await load(meta, bg))) return false;
+      if (!rd) return false;
       rd.carry = true;
+      setSpot(rd.meta.id, { at: null });
       if (rd.s < 0 && rd.meta.lastPage > 1) rd.s = spreadOfPage(rd.meta.lastPage, rd.meta.pages);
       if (active) { active = false; view = ''; if (dropEditor) dropEditor(); hideScreen(); readingClass(false); root.className = ''; root.replaceChildren(); o.exit(); }
       toHand();
@@ -623,7 +679,7 @@
     }
     function putAway() {
       if (!rd || !rd.carry) return;
-      if (view === 'read') rd.carry = false; else unload();
+      if (view === 'read') { rd.carry = false; changed(); } else unload();
       hud(false); if (o.sfx) o.sfx();
     }
     function flip(d) { if (rd && rd.carry && !active) step(d); }
@@ -716,10 +772,12 @@
       token++;
       if (!rd) return;
       persist();
+      const held = rd.carry;
       rd.cache.forEach((v) => v.tex.dispose()); rd.cover.dispose(); rd.endpaper.dispose(); closePdf(rd.pdf); rd = null;
       // lepaskan referensi tekstur dari material agar memorinya bisa dibuang
       [sc.left, sc.right, sc.front, sc.back].forEach((m) => { m.material.map = sc.paper; });
       hud(false); o.restore();
+      if (held) changed();
     }
     // keluar dari layar penuh: buku yang sedang dibawa tetap di tangan
     function leaveReader() {
@@ -779,12 +837,20 @@
     addEventListener('dragover', (e) => { if (view === 'lib') e.preventDefault(); });
     addEventListener('drop', (e) => { if (view !== 'lib' || !e.dataTransfer) return; e.preventDefault(); importFiles([...e.dataTransfer.files]); });
 
+    // daftar buku tuan rumah berubah, atau rak berpindah pemilik (bukunya harus dilepas)
+    addEventListener('dd:books', (e) => {
+      if (e.detail === 'source') {
+        close(); if (rd) rd.carry = false; unload();
+        selected = ''; libPage = 0; jobs.length = 0; guestAt.clear();
+      }
+      refresh();
+    });
     refresh();
-    return { open, close, frame, draw, overlay, repaint, hud, flip, resize: resizeHeld, expand, putAway, get active() { return active; }, get reading() { return active && view === 'read'; },
+    return { open, close, frame, draw, overlay, repaint, hud, flip, resize: resizeHeld, expand, putAway, place, shelve, take, unsupported, get active() { return active; }, get reading() { return active && view === 'read'; },
       get held() { return rd && rd.carry ? { title: rd.meta.title.slice(0, 60), color: rd.meta.color } : null; } };
   }
 
-  const api = { spreadCount, spreadPages, spreadOfPage, contain, leafShape, heldView, bookInfo, heldProp, shelfOf, create };
+  const api = { spreadCount, spreadPages, spreadOfPage, contain, leafShape, heldView, bookInfo, heldProp, shelfOf, shelfSlots, textCover, create, local: store, setRemote };
   if (typeof window !== 'undefined') window.DDBooks = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

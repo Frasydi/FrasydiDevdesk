@@ -57,6 +57,14 @@ test('info buku pemain lain divalidasi', () => {
   for (const bad of [null, { off: true }, { title: 'a', color: 'red' }, { title: 5, color: '#112233' }]) assert.strictEqual(B.bookInfo(bad), null);
 });
 
+test('punggung buku: rak terisi sesuai jumlah buku, pindah baris, berhenti saat penuh', () => {
+  const rows = [[1, 0, 0.1], [0.5, 0, 0.1]], books = [1, 2, 3, 4, 5, 6].map((id) => ({ id: String(id), pages: 0 }));
+  assert.deepStrictEqual(B.shelfSlots([], rows), []);
+  const slots = B.shelfSlots(books, rows);
+  assert.deepStrictEqual(slots.map((s) => [s.book.id, s.y]), [['1', 1], ['2', 1], ['3', 0.5], ['4', 0.5]]);
+  assert.ok(slots.every((s) => s.x - s.t / 2 >= 0 && s.x + s.t / 2 <= 0.1));
+});
+
 test('pdf.js bawaan membaca jumlah & ukuran halaman', async () => {
   const objs = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 300]>>'];
   let pdf = '%PDF-1.4\n';

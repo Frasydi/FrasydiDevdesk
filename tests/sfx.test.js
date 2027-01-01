@@ -16,6 +16,8 @@ function load() {
   const src = fs.readFileSync(path.join(__dirname, '..', 'sfx.js'), 'utf8');
   const fetch = async (url) => ({ arrayBuffer: async () => url });
   const SFX = new Function('window', 'document', 'fetch', src + '\nreturn SFX;')(window, { addEventListener() {} }, fetch);
+  // modul permainan mengaksesnya lewat window
+  assert.strictEqual(window.SFX, SFX);
   SFX.unlock();
   return { SFX, made, peaks };
 }
@@ -23,6 +25,43 @@ function load() {
 // tunggu rekaman "selesai dimuat"
 const flush = () => new Promise((r) => setImmediate(r));
 const playing = (nodes, file) => nodes.filter((n) => n.on && n.buffer && n.buffer.name === 'sounds/' + file + '.ogg');
+
+test('setiap efek permainan berbunyi lalu berhenti, dan diam saat dimatikan', () => {
+  const { SFX, made } = load();
+  for (const name of SFX.games) {
+    for (const force of [0, 1]) {
+      const from = made.length;
+      SFX.play(name, force);
+      const sources = made.slice(from).filter((n) => n.on);
+      assert.ok(sources.length && sources.every((n) => n.off), name);
+    }
+  }
+  SFX.setMuted(true);
+  const from = made.length;
+  SFX.games.forEach((name) => SFX.play(name));
+  assert.strictEqual(made.length, from);
+});
+
+test('semua nama efek yang dipanggil permainan memang ada', () => {
+  const { SFX } = load();
+  const used = ['sports.js', 'partyui.js', 'rc.js', 'games.js', 'nature.js', 'scene.js'].flatMap((file) => {
+    const src = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    return [...src.matchAll(/(?:\bsound|\bsfx|SFX\.play)\(.*$/gm)]
+      // teks pembanding (mis. event === 'hit') bukan nama efek
+      .flatMap((m) => [...m[0].replace(/[!=]== '[^']*'/g, '').matchAll(/'([a-z]+)'/g)].map((x) => x[1]));
+  });
+  const map = /TAP_SOUND = \{([^}]*)\}/.exec(fs.readFileSync(path.join(__dirname, '..', 'partyui.js'), 'utf8'))[1];
+  used.push(...[...map.matchAll(/'([a-z]+)'/g)].map((m) => m[1]));
+  assert.ok(used.length > 20);
+  assert.deepStrictEqual(used.filter((name) => !SFX.games.includes(name)), []);
+});
+
+test('langkah di tanah dan genangan punya bunyi sendiri', () => {
+  const { SFX, made } = load();
+  const sources = (surface) => { const from = made.length; SFX.step(false, surface); const s = made.slice(from).filter((n) => n.on); assert.ok(s.length && s.every((n) => n.off)); return s.length; };
+  assert.ok(sources('print') > sources(null));
+  assert.ok(sources('splash') > sources(null));
+});
 
 test('suara meong dan dengkuran membuat sumber bunyi yang dimulai lalu dihentikan', () => {
   const { SFX, made } = load();

@@ -15,12 +15,17 @@
   const local = (m) => (cinema && wire(m) === 'kuliah' ? 'bioskop' : wire(m));
   const quiet = () => mode === 'kelas' || mode === 'kuliah'; // mode dengan angkat tangan
   const speakers = new Set(), hands = new Set();
+  // tampilan depan kelas/kuliah: 'layar' (bagikan layar) atau 'papan' (whiteboard); editors = peserta yang diizinkan guru mengubahnya
+  let view = 'layar';
+  const editors = new Set();
+  const front = () => (quiet() ? view : 'layar');
+  const canDraw = (id = me) => { const r = room(); return !r || !quiet() || id === r.host || editors.has(id); };
   const isHost = () => { const r = room(); return !!r && r.host === me; };
   const others = () => ((M() && M().players) || []).filter((p) => p.id !== me);
   const nameOf = (id) => (others().find((p) => p.id === id) || {}).name || 'Peserta';
 
   /* ---------- sinkron ---------- */
-  const state = () => ({ cls: 1, k: 'state', mode: wire(mode), cinema: mode === 'bioskop', speakers: [...speakers], hands: [...hands], share: !!stream });
+  const state = () => ({ cls: 1, k: 'state', mode: wire(mode), cinema: mode === 'bioskop', speakers: [...speakers], hands: [...hands], share: !!stream, view, editors: [...editors] });
   const sendData = (to, data) => M().send({ t: 'rtc', to, kind: 'ice', data });
   const broadcast = (to) => { if (isHost()) (to ? [to] : others().map((p) => p.id)).forEach((id) => sendData(id, state())); };
   function applyFloor() {
@@ -31,12 +36,15 @@
     const r = room(), lounge = L(); if (!r || !lounge) return;
     if (r.table.mode !== mode) { r.table.mode = mode; lounge.table(r.table); }
     lounge.hands(quiet() ? [...hands] : []);
+    lounge.front(front());
+    if (front() === 'papan') setFull(false);
+    const W = window.DDWhiteboard; if (W) W.refresh();
     applyFloor(); render();
   }
   function setMode(m) {
     if (!LABEL[m]) m = 'rapat';
     if (m === mode) return;
-    mode = m; speakers.clear(); hands.clear(); note = '';
+    mode = m; speakers.clear(); hands.clear(); editors.clear(); view = 'layar'; note = '';
     if (mode === 'rapat') { stop(); closeIn(); } else if (mode !== 'bioskop' && player) stop();
   }
 
@@ -63,6 +71,19 @@
     apply(); broadcast();
   }
 
+  /* ---------- layar / papan tulis ---------- */
+  function setView(v) {
+    const r = room(); if (!r || !quiet() || !canDraw() || (v !== 'layar' && v !== 'papan')) return;
+    if (!isHost()) { sendData(r.host, { cls: 1, k: 'view', view: v }); return; }
+    view = v; apply(); broadcast();
+  }
+  const toggleView = () => setView(view === 'papan' ? 'layar' : 'papan');
+  function grant(id, ok) {
+    if (!isHost() || !quiet()) return;
+    if (ok) editors.add(id); else editors.delete(id);
+    apply(); broadcast();
+  }
+
   /* ---------- layar presentasi ---------- */
   let stream = null, picker = null, inPeer = null, link = null;
   const out = new Map();
@@ -83,7 +104,7 @@
     const k = e.key.toLowerCase(), open = full.isConnected;
     if (!(k === 'x' || (open && k === 'escape')) || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !room() || mode === 'rapat') return;
     const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
-    if (!open && !video.srcObject) return;
+    if (!open && (!video.srcObject || front() === 'papan')) return;
     e.stopImmediatePropagation(); e.preventDefault(); setFull(!open);
   }, true);
   video.addEventListener('resize', show);
@@ -220,8 +241,12 @@
         cinema = !!data.cinema; setMode(local(data.mode));
         speakers.clear(); (data.speakers || []).forEach((id) => speakers.add(id));
         hands.clear(); (data.hands || []).forEach((id) => hands.add(id));
+        view = data.view === 'papan' ? 'papan' : 'layar';
+        editors.clear(); (data.editors || []).forEach((id) => editors.add(id));
         if (!data.share) closeIn();
         apply();
+      } else if (data.k === 'view') {
+        if (isHost() && editors.has(from)) setView(data.view);
       } else if (data.k === 'hand') {
         if (!isHost() || !quiet()) return;
         if (data.on) { if (!speakers.has(from)) hands.add(from); } else { hands.delete(from); speakers.delete(from); }
@@ -248,6 +273,11 @@
     if (!on) return;
     const host = isHost(), movie = mode === 'bioskop', boss = movie ? 'operator' : mode === 'kuliah' ? 'dosen' : 'guru';
     panel.append(el('b', {}, 'Mode ' + LABEL[mode] + (host ? ' · kamu ' + boss : '')));
+    if (quiet()) {
+      const tab = (v, icon, label) => el('button', { class: view === v ? 'go' : '', onclick: () => setView(v) }, ...DDIcon.label(icon, label));
+      if (canDraw()) panel.append(el('div', { class: 'r' }, tab('layar', 'screen-share', 'Layar'), tab('papan', 'pencil', 'Papan tulis')), el('small', {}, 'B ganti tampilan' + (view === 'papan' ? ' · E di papan untuk menulis' : '')));
+      else panel.append(el('small', {}, view === 'papan' ? 'Papan tulis (E di papan untuk melihat dekat).' : 'Layar presentasi.'));
+    }
     const slider = () => {
       const i = el('input', { type: 'range', min: '0', max: '1', step: '0.05', oninput: (e) => { volume = +e.target.value; video.volume = volume; if (player) player.volume = volume; } });
       i.value = String(volume); return el('div', { class: 'r' }, el('span', {}, 'Volume film'), i);
@@ -283,8 +313,18 @@
     hands.forEach((id) => panel.append(row(id, 'hand', el('button', { class: 'go', onclick: () => permit(id, true) }, 'Izinkan'), el('button', { title: 'Tolak', onclick: () => permit(id, false) }, DDIcon('x')))));
     speakers.forEach((id) => panel.append(row(id, 'mic', el('button', { onclick: () => permit(id, false) }, 'Cabut'))));
     if (!hands.size && !speakers.size) panel.append(el('small', {}, 'Belum ada yang angkat tangan. Tekan H untuk melepas kursor.'));
+    if (others().length) {
+      panel.append(el('b', {}, 'Izin layar & papan tulis'));
+      others().forEach(({ id }) => { const ok = editors.has(id); panel.append(row(id, ok ? 'pencil' : 'user', el('button', { onclick: () => grant(id, !ok) }, ok ? 'Cabut' : 'Izinkan'))); });
+    }
     if (note) panel.append(el('small', {}, note));
   }
+
+  addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() !== 'b' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !room() || !quiet() || !canDraw()) return;
+    const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
+    e.stopImmediatePropagation(); e.preventDefault(); toggleView();
+  }, true);
 
   addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() !== 'h' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !room() || mode === 'rapat') return;
@@ -295,13 +335,15 @@
 
   function reset() {
     stop(true); closeIn(); if (link) link.clear();
-    mode = 'rapat'; speakers.clear(); hands.clear(); note = ''; serverModes = false; cinema = false;
+    mode = 'rapat'; speakers.clear(); hands.clear(); editors.clear(); view = 'layar'; note = ''; serverModes = false; cinema = false;
+    const l = L(); if (l && l.front) l.front('layar');
     applyFloor(); render();
   }
 
   window.DDClass = {
-    LABEL, SEATS, rtc, reset, setTable,
+    LABEL, SEATS, rtc, reset, setTable, setView, grant, canDraw,
     get mode() { return mode; },
+    get view() { return front(); },
     // server lama menghitung posisi kursi seperti meja rapat
     get oldServer() { return !serverModes && mode !== 'rapat'; },
     // meja untuk pesan `create`; mode diterapkan setelah `joined` karena server lama tidak mengenalnya
@@ -325,9 +367,9 @@
     add(id) { broadcast(id); render(); },
     leave(id) {
       drop(id); if (inPeer && inPeer.id === id) closeIn();
-      speakers.delete(id); hands.delete(id);
+      speakers.delete(id); hands.delete(id); editors.delete(id);
       if (room()) { apply(); broadcast(); }
     },
-    host() { closeIn(); speakers.clear(); hands.clear(); if (room()) { apply(); broadcast(); } },
+    host() { closeIn(); speakers.clear(); hands.clear(); editors.clear(); if (room()) { apply(); broadcast(); } },
   };
 })();

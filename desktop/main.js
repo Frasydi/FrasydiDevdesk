@@ -394,6 +394,8 @@ while (!app.requestSingleInstanceLock()) {
   app.setPath('userData', dir);
 }
 app.whenReady().then(() => {
+  // hanya instance pertama yang memasang update, supaya tidak saling menimpa
+  if (slot === 1) require('./update').setup({ app, ipcMain, net, shell, getWindow: () => dashWin });
   // Electron 45: tangkapan layar/tab meminta 'display-capture' (bukan lagi 'media'); hanya untuk dashboard
   const okPerm = (wc, p) => p === 'media' || p === 'audioCapture' || p === 'pointerLock' || (p === 'display-capture' && !!dashWin && wc === dashWin.webContents);
   session.defaultSession.setPermissionRequestHandler((wc, p, cb) => cb(okPerm(wc, p)));

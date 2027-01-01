@@ -117,6 +117,15 @@
     return false;
   }
 
+  // tamu: geser pos menuju posisi robot di host; true selama masih berjalan
+  function follow(pos, to, dt) {
+    const dx = to.x - pos.x, dz = to.z - pos.z, dist = Math.hypot(dx, dz), k = Math.min(1, dt * 8);
+    pos.yaw = turn(pos.yaw, to.yaw, k);
+    if (dist > 2 || dist < 0.01) { pos.x = to.x; pos.z = to.z; return false; }
+    pos.x += dx * k; pos.z += dz * k;
+    return dist > 0.03;
+  }
+
   /* ---------- model 3D ---------- */
   function model(T) {
     const g = new T.Group();
@@ -248,7 +257,7 @@
     return { page, send };
   }
 
-  const api = { PROVIDERS, buildRequest, parseReply, copilotPrompt, recent, wrap, ask, model, create, wander };
+  const api = { PROVIDERS, buildRequest, parseReply, copilotPrompt, recent, wrap, ask, model, create, wander, follow };
   if (typeof window !== 'undefined') window.DDRobot = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
