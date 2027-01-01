@@ -1,6 +1,6 @@
 /* Kamera HP: merekam karakter (kamera depan) atau pandangan karakter (kamera belakang) jadi video bersuara mic. */
 (() => {
-  const W = 540, H = 960;
+  const W = 1080, H = 1920;
   const TYPES = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
   const pickType = (supported) => TYPES.find(supported) || '';
   const fmtTime = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
@@ -64,7 +64,7 @@
     };
   }
 
-  // o: { canSwitch() -> boolean, note(text), tvAudio()/playAudio() -> { stream, gain } | null }
+  // o: { canSwitch() -> boolean, note(text), onRecord() saat mulai/stop, tvAudio()/playAudio() -> { stream, gain } | null }
   function create(o) {
     const el = document.createElement('div'); el.id = 'phonecam';
     const view = document.createElement('canvas'); view.width = W; view.height = H;
@@ -97,10 +97,16 @@
       if (audio) audio.close().catch(() => {});
       mic = audio = analyser = mix = null;
     }
-    function save(chunks, type) {
+    async function save(chunks, type) {
       if (!chunks.length) return;
-      const a = document.createElement('a'), url = URL.createObjectURL(new Blob(chunks, { type }));
-      a.href = url; a.download = 'devdesk-' + new Date().toISOString().slice(0, 19).replace(/\D/g, '') + (type.startsWith('video/mp4') ? '.mp4' : '.webm'); a.click();
+      const mp4 = type.startsWith('video/mp4'), name = 'devdesk-' + new Date().toISOString().slice(0, 19).replace(/\D/g, '') + (mp4 ? '.mp4' : '.webm');
+      let blob = new Blob(chunks, { type });
+      if (mp4) {
+        try { blob = new Blob([window.DDMp4.defragment(new Uint8Array(await blob.arrayBuffer()))], { type }); }
+        catch (e) { console.warn('Video disimpan tanpa perbaikan durasi:', e); }
+      }
+      const a = document.createElement('a'), url = URL.createObjectURL(blob);
+      a.href = url; a.download = name; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
     async function start() {
@@ -123,10 +129,11 @@
         const stream = view.captureStream(30);
         dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
         const type = pickType((t) => MediaRecorder.isTypeSupported(t)), chunks = [];
-        const r = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 6e6 });
+        const r = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 12e6 });
         r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
         r.onstop = () => { stream.getVideoTracks().forEach((t) => t.stop()); save(chunks, r.mimeType || type || 'video/webm'); };
         r.start(1000); rec = r; started = performance.now(); timer = setInterval(sync, 500);
+        if (o.onRecord) o.onRecord();
       } catch (e) { release(); o.note('Gagal merekam: ' + e.message); }
       busy = false; sync();
     }
@@ -135,6 +142,7 @@
       const r = rec; rec = null; clearInterval(timer);
       if (r.state !== 'inactive') r.stop();
       release(); sync();
+      if (o.onRecord) o.onRecord();
     }
     function toggle() { if (rec) stop(); else start(); }
 

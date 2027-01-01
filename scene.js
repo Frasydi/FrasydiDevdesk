@@ -4572,7 +4572,10 @@
   $('mode3d').addEventListener('click', () => { SFX.toggle(); setFlat(!flat); if (store) store.set({ [KEY]: !flat }); });
 
   function resize() {
-    const w = innerWidth, h = innerHeight; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); idleDrawn = false;
+    const w = innerWidth, h = innerHeight, V = window.DDPhoneCam;
+    // saat merekam, kanvas harus cukup besar untuk frame kamera HP 1080×1920
+    const ratio = window.DDPhone && window.DDPhone.recording ? Math.max(pr, V.W / w, V.H / h) : pr;
+    renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); idleDrawn = false;
   }
   addEventListener('resize', resize);
 
@@ -4684,7 +4687,7 @@
     return stream ? { stream, gain: tv.heard / 100 } : null;
   };
   // kamera HP (phonecam.js): dirender di pojok kanvas lalu disalin, sebelum render utama menimpanya
-  const phoneCam = window.DDPhoneCam.create({ note: (text) => note(text), canSwitch: () => mode === 'free' && !editing && !pedit && !books.held, tvAudio, playAudio: () => window.DDPlay.audio() });
+  const phoneCam = window.DDPhoneCam.create({ note: (text) => note(text), onRecord: () => resize(), canSwitch: () => mode === 'free' && !editing && !pedit && !books.held, tvAudio, playAudio: () => window.DDPlay.audio() });
   window.DDPhone = phoneCam;
   const phoneView = new T.PerspectiveCamera(60, 9 / 16, 0.05, 200);
   let phoneWasLive = false;
