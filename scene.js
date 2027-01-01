@@ -2299,7 +2299,10 @@
     [-1, 1].forEach((s) => { bx(0.1, 0.012, 0.012, brass, [0.24 + s * 0.05, 1.2, 0.1], g); mesh(new T.SphereGeometry(0.025, 10, 8), brass, [0.24 + s * 0.1, 1.2, 0.1], g); });
     return g;
   });
+  FURN.jadwalsholat = { name: 'Jadwal sholat', wallItem: { w: 0.78, h: 0.98 }, use: 'sholat', build: () => window.DDSholat.board(T) };
+  FURN.robot = { name: 'Robot asisten', col: { type: 'd', r: 0.3 }, floorOnly: true, use: 'robot', build: () => window.DDRobot.model(T) };
   const FGROUPS = [
+    ['Sholat & asisten', ['jadwalsholat', 'robot'], 'clock'],
     ['Hiburan', ['piano', 'arcade', 'jamfokus', 'cuaca'], 'dice'],
     ['Dinding', ['kalender', 'jam', 'catatan', 'github', 'kanban'], 'clock'],
     ['Permainan', ['catur', 'bola'], 'dice'],
@@ -2877,6 +2880,8 @@
     arcade: { label: 'Main arcade' },
     jamfokus: { label: 'Atur Mode Fokus' },
     cuaca: { label: 'Buka stasiun cuaca' },
+    sholat: { label: 'Lihat jadwal sholat' },
+    robot: { label: 'Tanya robot' },
   };
   const PKEY = 'pneeds', needs = {};
   Object.keys(NEEDS).forEach((k) => { needs[k] = 0.7 + Math.random() * 0.2; });
@@ -2932,7 +2937,7 @@
   }
   const gateMenu = () => { keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); if (window.DDMulti && DDMulti.openGate) DDMulti.openGate(); else SFX.bump(); };
   const useYard = (e) => { if (yard.use(e)) { SFX.click(); bowlHover = null; idleDrawn = false; } };
-  const activate = (e) => (e.board ? openBoard() : e.yard ? useYard(e) : e.gate ? gateMenu() : e.door ? toggleDoor(e) : e.use === 'tv' ? openTv(e) : e.use === 'catur' ? openChess(e) : e.use === 'perpus' ? openLibrary(e) : ['kalender', 'catatan', 'kanban', 'github'].includes(e.use) ? openWall(e) : PLAY[e.use] ? openPlay(e) : e.use ? doUse(e) : fillBowl(e));
+  const activate = (e) => (e.board ? openBoard() : e.yard ? useYard(e) : e.gate ? gateMenu() : e.door ? toggleDoor(e) : e.use === 'tv' ? openTv(e) : e.use === 'catur' ? openChess(e) : e.use === 'perpus' ? openLibrary(e) : e.use === 'sholat' ? openSholat(e) : e.use === 'robot' ? openRobot(e) : ['kalender', 'catatan', 'kanban', 'github'].includes(e.use) ? openWall(e) : PLAY[e.use] ? openPlay(e) : e.use ? doUse(e) : fillBowl(e));
   // piano, arcade, jam fokus, stasiun cuaca: [lebar panggung, tinggi pusat, isi]
   const muted = () => SFX.muted;
   const PLAY = {
@@ -2979,6 +2984,31 @@
   function openCalendar(e) {
     const c = new T.Box3().setFromObject(e.g).getCenter(new T.Vector3()), yaw = e.g.rotation.y;
     if (openScreen({ ...wall.calendarPage(s3d), pos: [c.x + Math.sin(yaw) * 0.15, Math.max(c.y, 0.65), c.z + Math.cos(yaw) * 0.15], yaw, width: 1.7 })) SFX.open();
+  }
+  function openSholat(e) {
+    const yaw = e.g.rotation.y, at = e.g.position;
+    if (openScreen({ ...window.DDSholat.page(s3d), pos: [at.x + Math.sin(yaw) * 0.15, at.y, at.z + Math.cos(yaw) * 0.15], yaw, width: 1.7 })) SFX.open();
+  }
+  let robot = null; // satu obrolan untuk semua robot
+  function openRobot(e) {
+    robot = robot || window.DDRobot.create({ s3d, store, fetch: (url, opts) => fetch(url, opts), copilot: window.dd && window.dd.copilot });
+    // layar muncul di sisi pemain, ke mana pun robot sedang menghadap
+    const at = e.g.position, yaw = Math.atan2(p.x - at.x, p.z - at.z);
+    if (openScreen({ ...robot.page(), pos: [at.x + Math.sin(yaw) * 0.6, 1.35, at.z + Math.cos(yaw) * 0.6], yaw, width: 2.2 })) { e.g.rotation.y = yaw; e.g.rotation.z = 0; SFX.open(); }
+  }
+  function robotTick(dt, t) {
+    if (editing || s3d.isOpen) return;
+    ents.forEach((e) => {
+      if (e.type !== 'robot' || e.ghost) return;
+      const g = e.g, pos = { x: g.position.x, z: g.position.z, yaw: g.rotation.y }, room = roomAt(pos.x, pos.z);
+      // area tabraknya sendiri tidak boleh menghalangi langkahnya
+      const free = (x, z) => { const r = e.col.arr[2]; e.col.arr[2] = -R; const ok = !blocked(x, z, true) && roomAt(x, z) === room; e.col.arr[2] = r; return ok; };
+      const pick = () => { for (let i = 0; i < 8; i++) { const [x, z] = rndPt(room); if (free(x, z)) return [x, z]; } return null; };
+      const walking = window.DDRobot.wander(e.bot || (e.bot = {}), pos, dt, { player: p, pick, blocked: (x, z) => !free(x, z) });
+      const sway = walking ? Math.sin(t * 9) * 0.06 : 0;
+      if (pos.x === g.position.x && pos.z === g.position.z && pos.yaw === g.rotation.y && sway === g.rotation.z) return;
+      g.position.x = pos.x; g.position.z = pos.z; g.rotation.y = pos.yaw; g.rotation.z = sway; colSync(e); idleDrawn = false;
+    });
   }
   // Spotify: pemutar piringan hitam di depan dinding lirik
   function openSpotify() {
@@ -4025,7 +4055,7 @@
   // isi pengaturan dipasang ke tab Pengaturan di HP (multi.js)
   window.DDRoom.settings = {
     get available() { return !flat; },
-    open(el) { if (flat) return; el.append(appHeader); gfx.settings($('gfx')); wall.settings($('gset')); boards.settings($('ghset')); },
+    open(el) { if (flat) return; el.append(appHeader); gfx.settings($('gfx')); wall.settings($('gset')); boards.settings($('ghset')); window.DDSholat.settings($('sholatset')); },
   };
   let noteEl = null, noteT = 0;
   function note(msg) {
@@ -4357,8 +4387,9 @@
     ents.forEach((e) => { if (e.type === 'akuarium') swimFish(e.g.userData.aqua, t, dt); });
     if (spinVinyl) spinVinyl(dt);
     if (wall.tick(ents)) idleDrawn = false;
+    if (window.DDSholat.tickBoards(ents)) idleDrawn = false;
     if (!inL && boards.tick(ents)) idleDrawn = false;
-    cat.update(dt, t); catBarTick(); tvTick(dt); updateRemotes(dt); needsTick(dt);
+    robotTick(dt, t); cat.update(dt, t); catBarTick(); tvTick(dt); updateRemotes(dt); needsTick(dt);
     slabs.forEach((m, i) => { m.position.y = 1.2 + i * 0.22 + Math.sin(t * 1.5 + i) * 0.05; m.rotation.y = t * 0.4 + i * 0.5; });
     const blink = 0.5 + 0.5 * Math.sin(t * 7); dome.material.emissiveIntensity = 0.3 + blink; alarmLight.intensity = 1 + blink * 6; beam.rotation.y = t * 6;
     leds.forEach((l) => { l.m.emissiveIntensity = Math.sin(t * l.sp + l.ph) > 0.2 ? 2 : 0.15; });

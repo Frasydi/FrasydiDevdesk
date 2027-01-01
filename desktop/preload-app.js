@@ -24,6 +24,7 @@ window.dd = {
   capture: inv('win:capture'),
   google: { auth: inv('google:auth'), http: inv('google:http') },
   gh: inv('gh:api'),
+  copilot: inv('ai:copilot'),
   tvSource: inv('tv:sourceId'),
   screenSources: inv('screen:sources'),
   pickScreen: inv('screen:pick'),

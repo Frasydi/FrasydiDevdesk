@@ -124,7 +124,17 @@ body:not(.flat) #mp-phone header .grow{flex-basis:100%;height:0}
 body:not(.flat) #mp-phone header .brand{display:none}
 body:not(.flat) #mp-phone header select{max-width:100%;flex:1 1 100%}
 #mp-phone .mp-set{flex:1;min-height:0;overflow:auto;padding:4px 12px 12px;display:none}
-body.flat #gset,body.flat #ghset,body.flat #gfx{display:none}
+body.flat #gset,body.flat #ghset,body.flat #gfx,body.flat #sholatset{display:none}
+#sholatset{flex-basis:100%;display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding-top:12px;border-top:1px solid #3a4258;font-size:12px}
+#sholatset:empty{display:none}
+#sholatset label{display:flex;flex-direction:column;gap:3px;color:#9aa4bd;align-self:stretch}
+#sholatset label.row{flex-direction:row;align-items:center}
+#sholatset input:not([type=checkbox]),#sholatset select{box-sizing:border-box;width:100%;padding:7px 9px;border-radius:8px;border:1px solid #3a4258;background:#151a28;color:#fff;font:inherit}
+#sholatset p{margin:0;color:#fbbf24;overflow-wrap:anywhere}
+.azan-banner{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:90;display:flex;gap:12px;align-items:center;padding:10px 16px;border-radius:14px;background:#06281f;border:1px solid #d4af37;color:#f5f5f5;font:13px system-ui;white-space:nowrap}
+.azan-banner b{color:#f5d77a;font-size:15px}
+.azan-banner button{padding:6px 12px;border-radius:8px;border:1px solid #d4af37;background:#0f6b4f;color:#fff;cursor:pointer}
+body.staging>.azan-banner{visibility:visible!important}
 #gfx{flex-basis:100%;display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid #3a4258;font-size:12px}
 #gfx:empty{display:none}
 #gfx .gfx-hw{color:#7dd3fc;overflow-wrap:anywhere}
