@@ -149,7 +149,7 @@
       const g = board((c, view, fit) => {
         base(c);
         if (view.guest) return message(c, 'GitHub', 'Pribadi');
-        if (!view.connected) return message(c, 'GitHub', 'Hubungkan lewat Pengaturan');
+        if (!view.connected) return message(c, 'GitHub', 'Hubungkan di HP (F) → Pengaturan');
         const d = view.data;
         if (!d) return message(c, 'GitHub', view.error ? fit(view.error, W - 40) : 'Memuat…');
         c.fillStyle = '#111827'; c.fillRect(0, 0, W, 58);
@@ -253,7 +253,7 @@
       const items = (s) => s.items.map((i) => link(i.repo + ' #' + i.number + ' — ' + i.title, i.url));
       card = el('div', { className: 'wu-card wu-github', tabIndex: -1 },
         el('div', { className: 'wu-row between' }, el('b', { textContent: 'GitHub' + (hub.user ? ' · ' + hub.user : '') }), button('✕', o.wall.close)),
-        !hub.connected() && el('p', { className: 'wu-status', textContent: 'GitHub belum terhubung. Hubungkan lewat Pengaturan.' }),
+        !hub.connected() && el('p', { className: 'wu-status', textContent: 'GitHub belum terhubung. Hubungkan di HP (F) → Pengaturan.' }),
         hub.error && el('p', { className: 'wu-status', textContent: hub.error }),
         hub.connected() && !d && !hub.error && el('p', { className: 'wu-status', textContent: 'Memuat…' }),
         ...(d ? [

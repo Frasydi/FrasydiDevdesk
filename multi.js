@@ -75,6 +75,7 @@
   const rid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
   const ident = (k) => { let v = localStorage.getItem(k); if (!v) { v = rid(); localStorage.setItem(k, v); } return v; };
   let lastAct = ''; // aksi perabot terakhir yang sudah dikirim
+  let lastPhone = ''; // pose HP terakhir yang sudah dikirim
   const S = { status: URL0 ? 'connecting' : 'off', ws: null, tries: 0, timer: 0, pingT: 0, lastPong: 0, logs: [], me: null, room: null, players: new Map(), chats: { room: [] }, unread: {}, typing: {}, target: 'room', screen: 'chat', phone: false, lastErr: '', closeInfo: '', since: 0,
     uid: ident('dd.mp.uid'), token: ident('dd.mp.token'), fr: { code: '', friends: [], requests: [], allowVisit: true, ready: false }, gate: false, gateErr: '' };
   const myName = () => (localStorage.getItem('dd.mp.name') || '').trim() || 'Tamu';
@@ -161,7 +162,7 @@
       bigAt = Date.now();
     }
     S.ws.send(raw);
-    if (o.t !== 'screen' && !(o.data && (o.data.act !== undefined || o.data.cat || o.data.catlook || o.data.book || o.data.home || o.data.look || o.data.wb))) log('tx', '→ ' + o.t + (o.t === 'rtc' ? ' ' + o.kind : ''));
+    if (o.t !== 'screen' && !(o.data && (o.data.act !== undefined || o.data.cat || o.data.catlook || o.data.book || o.data.phone !== undefined || o.data.home || o.data.look || o.data.wb))) log('tx', '→ ' + o.t + (o.t === 'rtc' ? ' ' + o.kind : ''));
     return true;
   };
   function schedule() {
@@ -224,7 +225,7 @@
       case 'screen': if (inHouse() && !S.room.own) screenRemote(m.img); break;
       case 'kick': if (inHouse() && !S.room.own) { sys(ERR_ID[m.reason] || 'Kamu dikeluarkan dari rumah'); S.gateErr = ERR_ID[m.reason] || ''; enterHome(); } break;
       case 'joined':
-        S.me = m.id; S.mySeat = null; lastAct = ''; lastCat = false; lookSent.clear(); bookSent.clear(); lounge('resetLooks'); S.autoTry = 0; share('joined', m.ice, m.id); if (window.DDHomeSync) window.DDHomeSync.joined(m.id); if (window.DDGames) window.DDGames.joined(m.id);
+        S.me = m.id; S.mySeat = null; lastAct = lastPhone = ''; lastCat = false; lookSent.clear(); bookSent.clear(); lounge('resetLooks'); S.autoTry = 0; share('joined', m.ice, m.id); if (window.DDHomeSync) window.DDHomeSync.joined(m.id); if (window.DDGames) window.DDGames.joined(m.id);
         if (m.kind === 'house') {
           const own = m.owner && m.owner.uid === S.uid;
           S.room = { kind: 'house', code: '', host: null, table: null, owner: m.owner || { uid: S.uid, name: myName() }, own };
@@ -248,7 +249,7 @@
         sys(m.kind === 'house' ? (S.room.own ? 'Kamu di rumahmu' : 'Berkunjung ke rumah ' + ((m.owner && m.owner.name) || 'teman')) : 'Masuk room ' + m.code); setStatus(S.status); break;
       case 'player_join':
         S.players.set(m.player.id, m.player); lounge('add', m.player); voice('join'); sys(m.player.name + ' masuk');
-        lastAct = ''; lastCat = false; // kirim ulang aksiku ke yang baru masuk
+        lastAct = lastPhone = ''; lastCat = false; // kirim ulang aksiku ke yang baru masuk
         lookSent.delete(m.player.id);
         catSent.delete(m.player.id);
         bookSent.delete(m.player.id);
@@ -259,7 +260,7 @@
         if (inHouse() && S.room.own && window.DDRoom && window.DDRoom.tv) window.DDRoom.tv.resync();
         break;
       // aksi perabot menumpang relay rtc (data dibiarkan utuh oleh server), jadi server tak perlu diubah
-      case 'rtc': if (m.data && m.data.act !== undefined) lounge('act', m.from, m.data.act); else if (m.data && m.data.cat) lounge('catHeld', m.from, m.data.cat); else if (m.data && m.data.book) lounge('bookHeld', m.from, m.data.book); else if (m.data && m.data.look) lounge('dress', m.from, m.data.look); else if (m.data && m.data.catlook) { if (inHouse() && !S.room.own) window.DDRoom.cat.visit(m.data.catlook); } else if (m.data && m.data.home) { if (window.DDHomeSync) window.DDHomeSync.rtc(m); } else if (m.data && m.data.game) { if (window.DDGames) window.DDGames.rtc(m); } else if (m.data && m.data.tv) share('rtc', m); else if (m.data && m.data.cls) cls('rtc', m); else if (m.data && m.data.wb) wb('rtc', m); else voice('rtc', m); break;
+      case 'rtc': if (m.data && m.data.act !== undefined) lounge('act', m.from, m.data.act); else if (m.data && m.data.cat) lounge('catHeld', m.from, m.data.cat); else if (m.data && m.data.book) lounge('bookHeld', m.from, m.data.book); else if (m.data && m.data.phone !== undefined) lounge('phoneHeld', m.from, m.data.phone); else if (m.data && m.data.look) lounge('dress', m.from, m.data.look); else if (m.data && m.data.catlook) { if (inHouse() && !S.room.own) window.DDRoom.cat.visit(m.data.catlook); } else if (m.data && m.data.home) { if (window.DDHomeSync) window.DDHomeSync.rtc(m); } else if (m.data && m.data.game) { if (window.DDGames) window.DDGames.rtc(m); } else if (m.data && m.data.tv) share('rtc', m); else if (m.data && m.data.cls) cls('rtc', m); else if (m.data && m.data.wb) wb('rtc', m); else voice('rtc', m); break;
       case 'talk': voice('talk', m.id, m.to); break;
       case 'speaking': lounge('speaking', m.id, !!m.on); break;
       case 'player_leave': { lounge('drop', m.id); voice('leave', m.id); share('leave', m.id); const n = nameOf(m.id); S.players.delete(m.id); delete S.typing[m.id]; if (window.DDGames) window.DDGames.leave(m.id); if (S.target === m.id) S.target = 'room'; cls('leave', m.id); wb('leave', m.id); sys(n + ' keluar'); break; }
@@ -331,7 +332,12 @@
 
   const body = el('div', { class: 'mp-body' }), chips = el('div', { class: 'mp-chips' }), typingEl = el('div', { class: 'mp-typing' }), comp = el('div', { class: 'mp-comp' }, input, sendBtn);
   const head = el('div', { class: 'mp-ph' }), nav = el('div', { class: 'mp-nav' });
-  phone.append(el('div', { class: 'mp-notch' }, el('b')), head, chips, body, typingEl, comp, nav);
+  // tab Pengaturan: wadah terpisah dari body agar isinya (dipakai dashboard.js lewat id) tidak pernah lepas dari dokumen
+  const setPane = el('div', { class: 'mp-set' });
+  let setShown = false;
+  const settingsApi = () => window.DDRoom && window.DDRoom.settings;
+  phone.append(el('div', { class: 'mp-notch' }, el('b')), head, chips, body, setPane, typingEl, comp, nav);
+  addEventListener('dd:flat', () => { if (S.phone) togglePhone(false); });
 
   function renderPhone() {
     if (!S.phone) return;
@@ -340,11 +346,25 @@
     const chat = S.screen === 'chat';
     chips.style.display = chat ? '' : 'none'; comp.style.display = chat ? '' : 'none'; typingEl.style.display = chat ? '' : 'none';
     nav.textContent = '';
-    [['chat', 'chat', 'Chat'], ['room', 'users', 'Room']].forEach(([k, ic, t]) => {
+    const canSet = !!(settingsApi() && settingsApi().available);
+    if (S.screen === 'set' && !canSet) S.screen = 'chat';
+    const set = S.screen === 'set';
+    body.style.display = set ? 'none' : ''; setPane.style.display = set ? 'block' : '';
+    // hanya saat tab baru dibuka: menggambar ulang akan menghapus isian yang sedang diketik
+    if (set && !setShown) settingsApi().open(setPane);
+    setShown = set;
+    [['chat', 'chat', 'Chat'], ['room', 'users', 'Room'], ['cam', 'camera', 'Kamera'], ...(canSet ? [['set', 'wrench', 'Pengaturan']] : [])].forEach(([k, ic, t]) => {
       const n = k === 'chat' ? Object.values(S.unread).reduce((a, b) => a + b, 0) : 0;
       nav.append(el('button', { class: S.screen === k ? 'on' : '', onclick: () => { S.screen = k; if (k === 'chat') S.unread[S.target] = 0; renderPhone(); } }, el('b', {}, DDIcon(ic)), t + (n ? ' (' + n + ')' : '')));
     });
-    if (S.screen === 'chat') drawChat(); else if (S.screen === 'room') drawRoom();;
+    if (S.screen === 'chat') drawChat(); else if (S.screen === 'room') drawRoom(); else if (S.screen === 'cam') drawCam(); else body.textContent = '';
+  }
+  function drawCam() {
+    const cam = window.DDPhone;
+    // elemen yang sama dipakai ulang agar pratinjau tidak berkedip saat HP digambar ulang
+    if (cam && body.firstChild === cam.el) return;
+    body.textContent = '';
+    body.append(cam ? cam.el : el('div', { class: 'mp-sys' }, 'Kamera hanya tersedia di ruangan 3D.'));
   }
   function drawChat() {
     chips.textContent = '';
@@ -399,6 +419,7 @@
     S.phone = on ?? !S.phone;
     phone.classList.toggle('on', S.phone);
     if (S.phone) releaseMouse();
+    if (!S.phone) setShown = false;
     if (S.phone) { S.lastErr = ''; renderPhone(); if (S.screen === 'chat') setTimeout(() => input.focus(), 30); } else if (document.activeElement && phone.contains(document.activeElement)) document.activeElement.blur();
   }
 
@@ -537,7 +558,12 @@
   let lastSent = '', lastCat = false;
   setInterval(() => { // posisi + aksiku
     const L = window.DDRoom && window.DDRoom.lounge;
-    if (!L || !L.active || !S.room || S.status !== 'online') { lastSent = lastAct = ''; lastCat = false; return; }
+    if (!L || !L.active || !S.room || S.status !== 'online') { lastSent = lastAct = lastPhone = ''; lastCat = false; return; }
+    const phonePose = L.myPhone;
+    if (phonePose !== lastPhone) {
+      lastPhone = phonePose;
+      for (const id of S.players.keys()) if (id !== S.me) send({ t: 'rtc', to: id, kind: 'ice', data: { phone: phonePose } });
+    }
     const myCat = L.myCat, holding = !!(myCat && myCat.c);
     if (holding !== lastCat) {
       lastCat = holding;
@@ -558,5 +584,5 @@
     lastSent = key; send({ t: 'move', x: r(m.x), z: r(m.z), yaw: r(m.yaw), pitch: r(m.pitch), anim: m.anim });
   }, 100);
 
-  window.DDMulti = { log, get status() { return S.status; }, get room() { return S.room; }, get players() { return [...S.players.values()]; }, send, connect: () => connect(true), openLogs: () => toggleLogs(true), openPhone: () => togglePhone(true), openGate: () => toggleGate(true) };
+  window.DDMulti = { log, get phoneOpen() { return !!S.phone; }, get status() { return S.status; }, get room() { return S.room; }, get players() { return [...S.players.values()]; }, send, connect: () => connect(true), openLogs: () => toggleLogs(true), openPhone: () => togglePhone(true), openGate: () => toggleGate(true) };
 })();

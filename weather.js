@@ -140,7 +140,7 @@
     return { ready, setCity, disable, refresh, settings, menu, get current() { return current(); }, get error() { return error; } };
   }
 
-  const api = { create, kind, look, parse };
+  const api = { create, kind, look, parse, LOOKS };
   if (typeof window !== 'undefined') window.DDWeather = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

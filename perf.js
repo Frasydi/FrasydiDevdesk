@@ -92,12 +92,19 @@
 
   function createLightPool(T, scene, k) {
     const sources = new Set(), v = new T.Vector3();
-    const slots = Array.from({ length: k }, () => { const light = new T.PointLight(0xffffff, 0, 1); scene.add(light); return { light, src: null, w: 0 }; });
+    const slot = () => { const light = new T.PointLight(0xffffff, 0, 1); scene.add(light); return { light, src: null, w: 0 }; };
+    const slots = Array.from({ length: k }, slot);
     let first = true;
     const shown = (l) => { let o = l.parent; while (o && o !== scene) { if (!o.visible) return false; o = o.parent; } return o === scene; };
     return {
       add(l) { l.visible = false; sources.add(l); return l; },
       remove(l) { sources.delete(l); },
+      // jumlah lampu berubah = shader dikompilasi ulang, jadi hanya dipakai dari pengaturan grafis
+      setSize(n) {
+        while (slots.length < n) slots.push(slot());
+        while (slots.length > n) scene.remove(slots.pop().light);
+        first = true;
+      },
       update(camPos, dt) {
         const byId = new Map(), cands = [];
         for (const l of sources) {
@@ -107,7 +114,7 @@
           cands.push({ id: l.id, intensity: l.intensity, range: l.distance, d: v.setFromMatrixPosition(l.matrixWorld).distanceTo(camPos) });
         }
         const held = new Set(slots.filter((s) => s.src).map((s) => s.src.id));
-        const want = pickLights(cands, k, held), wanted = new Set(want);
+        const want = pickLights(cands, slots.length, held), wanted = new Set(want);
         const step = first ? 1 : dt * 4;
         for (const s of slots) {
           if (!s.src) continue;
@@ -117,7 +124,8 @@
         for (const id of want) {
           if (slots.some((s) => s.src && s.src.id === id)) continue;
           const free = slots.find((s) => !s.src);
-          if (free) { free.src = byId.get(id); free.w = first ? 1 : Math.min(1, step); }
+          if (!free) continue;
+          free.src = byId.get(id); free.w = first ? 1 : Math.min(1, step);
         }
         for (const s of slots) {
           if (!s.src) { s.light.intensity = 0; continue; }
@@ -134,7 +142,8 @@
      Three.js baru mengompilasi shader & mengunggah geometri/tekstur saat objek pertama kali terlihat,
      sehingga menoleh cepat tersendat. Gambar semuanya sekali di awal, termasuk varian cermin
      (render target + clipping plane memakai program shader berbeda). */
-  function warmUp(T, renderer, scene, camera, mirrorRT) {
+  // draw: cara frame utama benar-benar dirender; target berbeda = varian shader berbeda yang harus dikompilasi lagi
+  function warmUp(T, renderer, scene, camera, mirrorRT, draw = (s, c) => renderer.render(s, c)) {
     const culled = [];
     scene.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
     const target = renderer.getRenderTarget(), planes = renderer.clippingPlanes;
@@ -143,7 +152,7 @@
     renderer.render(scene, camera);
     renderer.clippingPlanes = planes;
     renderer.setRenderTarget(target);
-    renderer.render(scene, camera);
+    draw(scene, camera);
     for (const o of culled) o.frustumCulled = true;
   }
 

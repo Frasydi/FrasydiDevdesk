@@ -313,7 +313,7 @@
           click: () => pick(k),
         });
       });
-      ui.label('sync', gcal.connected() ? 'Tersinkron dengan Google Calendar' : 'Belum terhubung Google (atur di Pengaturan)', { x: -200, y: -333, z: 0, w: 480, h: 28, size: 15, color: '#cbd5e1' });
+      ui.label('sync', gcal.connected() ? 'Tersinkron dengan Google Calendar' : 'Belum terhubung Google (atur di HP → Pengaturan)', { x: -200, y: -333, z: 0, w: 480, h: 28, size: 15, color: '#cbd5e1' });
       if (gcal.connected()) ui.button('reload', { x: 290, y: 312, w: 180, h: 40, label: 'Muat ulang', size: 19, disabled: busy, onClick: () => fetchMonth(true) });
       ui.button('close', { x: 445, y: 312, w: 100, h: 40, label: '✕ Tutup', size: 19, color: '#7f1d1d', onClick: () => ui.close() });
 

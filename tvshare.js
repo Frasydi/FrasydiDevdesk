@@ -50,6 +50,15 @@
   const out = new Map();
   const local = new Audio();
   const setLocalVol = (v) => { local.volume = Math.min(1, Math.max(0, v)); };
+  // kamera HP ikut memakai tangkapan yang sama: gambarnya ditempel ke layar TV 3D, suaranya direkam
+  let recording = false, shown = false;
+  const preview = document.createElement('video');
+  preview.muted = true; preview.playsInline = true;
+  function showPreview() {
+    const on = !!stream && recording, T = TV();
+    if (on === shown || !T) return;
+    shown = on; T.remote(on ? preview : null);
+  }
 
   function drop(id, bye) {
     const P = out.get(id); if (!P) return; out.delete(id);
@@ -59,7 +68,8 @@
   function stop() {
     [...out.keys()].forEach((id) => drop(id, true));
     if (!stream) return;
-    stream.getTracks().forEach((t) => t.stop()); stream = null; srcId = 0; local.srcObject = null;
+    stream.getTracks().forEach((t) => t.stop()); stream = null; srcId = 0; local.srcObject = preview.srcObject = null;
+    showPreview();
     const T = TV(); if (T) T.shareAudio(null);
   }
   async function start(id) {
@@ -75,7 +85,9 @@
       // tangkapan tab membisukan suara asli, jadi host memutarnya ulang dengan volume sesuai jarak
       local.srcObject = new MediaStream(s.getAudioTracks()); local.play().catch(() => {});
       TV().shareAudio(setLocalVol);
-      log('ok', 'TV: mulai streaming ke tamu');
+      preview.srcObject = new MediaStream(s.getVideoTracks()); preview.play().catch(() => {});
+      showPreview();
+      log('ok', streaming() ? 'TV: mulai streaming ke tamu' : 'TV: ditangkap untuk kamera HP');
     } catch (e) { retryAt = Date.now() + 5000; log('err', 'TV: gagal menangkap layar — ' + e.message); } finally { starting = false; }
   }
   async function offer(id) {
@@ -110,9 +122,10 @@
   }
 
   const guests = () => { const x = M(); return ((x && x.players) || []).filter((p) => p.id !== me).map((p) => p.id); };
+  const streaming = () => { const x = M(), R = x && x.room; return !!(R && R.kind === 'house' && R.own && x.status === 'online' && guests().length); };
   function wanted() {
-    const x = M(), R = x && x.room, T = TV();
-    if (!T || !window.dd || !window.dd.tvSource || !R || R.kind !== 'house' || !R.own || x.status !== 'online' || !guests().length) return 0;
+    const T = TV();
+    if (!T || !window.dd || !window.dd.tvSource || !(recording || streaming())) return 0;
     return T.source();
   }
   // catat alasan host belum mengirim stream (hanya saat berubah)
@@ -133,9 +146,10 @@
     if (inPeer && (!R || R.kind !== 'house' || R.own)) closeIn();
     const id = wanted();
     if (srcId && id !== srcId) stop();
+    showPreview();
     if (!id || starting) return;
     if (!stream) { if (Date.now() >= retryAt) start(id); return; }
-    const ids = guests();
+    const ids = streaming() ? guests() : [];
     [...out.keys()].forEach((k) => { if (!ids.includes(k)) drop(k); });
     const next = ids.find((k) => !out.has(k)); // satu per tick agar tidak melewati rate limit rtc server
     if (next !== undefined) offer(next);
@@ -189,6 +203,8 @@
   setInterval(tick, 500);
   window.DDTvShare = {
     rtc, stop, link,
+    record(on) { recording = !!on; },
+    audio: () => stream,
     joined(iceServers, myId) { stop(); closeIn(); tvLink.clear(); ice = iceServers || []; me = myId; },
     leave(id) { drop(id); if (inPeer && inPeer.id === id) closeIn(); },
     reset() { stop(); closeIn(); tvLink.clear(); },

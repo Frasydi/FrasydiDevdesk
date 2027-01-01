@@ -169,7 +169,11 @@
     }
 
     return {
-      ready, open, tick,
+      ready, open, tick, begin,
+      // dipakai jam fokus di panggung 3D (play3d.js)
+      choose(patch) { sound.unlock(); set({ ...s, ...patch }); },
+      toggle() { sound.unlock(); set(s.left ? resume(s, Date.now()) : pause(s, Date.now())); o.changed(); },
+      halt() { set(stop(s)); o.changed(); },
       get state() { return s; },
       get dimmed() { return s.phase === 'focus' && !s.left; },
     };

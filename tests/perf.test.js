@@ -67,6 +67,12 @@ test('pemanasan menggambar semua objek untuk cermin dan layar lalu memulihkan cu
   P.warmUp(T, renderer, scene, new T.PerspectiveCamera(), rt);
   assert.deepStrictEqual(seen, [[rt, 1, false], [null, 0, false]]);
   assert.deepStrictEqual([mesh.frustumCulled, always.frustumCulled, renderer.rt], [true, false, null]);
+
+  // dengan post-processing, frame utama dikompilasi lewat draw, bukan render langsung ke layar
+  seen.length = 0;
+  let drawn = 0;
+  P.warmUp(T, renderer, scene, new T.PerspectiveCamera(), rt, () => { drawn++; });
+  assert.deepStrictEqual([seen.length, drawn], [1, 1]);
 });
 
 test('rasterisasi oklusi menandai hanya sel layar yang tertutup dari kamera', () => {

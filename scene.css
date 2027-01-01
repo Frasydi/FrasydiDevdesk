@@ -17,14 +17,17 @@ body.locked #cross{display:block}
 #hint b{color:#cfd6ff;font-weight:600}
 @media (max-width:720px){#hint i{display:none}#hint{padding:8px 12px;gap:5px 10px}}
 body.locked #hint{opacity:.45}
-#snd,#bgm,#skybtn,#hudbtn{position:fixed;top:12px;right:12px;z-index:20;width:34px;height:34px;padding:0;border-radius:50%;font-size:15px;line-height:1;background:rgba(15,17,23,.88);border:1px solid #2c3550}
+body:not(.keys) #hint{display:none}
+#snd,#bgm,#skybtn,#hudbtn,#keysbtn{position:fixed;top:12px;right:12px;z-index:20;width:34px;height:34px;padding:0;border-radius:50%;font-size:15px;line-height:1;background:rgba(15,17,23,.88);border:1px solid #2c3550}
 #bgm{right:54px}
 #skybtn{right:96px}
 #snd.off,#bgm.off{opacity:.55}
 #hudbtn{right:138px}
-body.flat #snd,body.flat #bgm,body.flat #skybtn,body.flat #hudbtn{display:none}
+#keysbtn{right:180px;color:#e8ecff;font-weight:700}
+body.keys #keysbtn{border-color:#7c8cff}
+body.flat #snd,body.flat #bgm,body.flat #skybtn,body.flat #hudbtn,body.flat #keysbtn{display:none}
 /* HUD disembunyikan: crosshair, panel yang sengaja dibuka, dan tombol pengembali (samar) tetap ada */
-body.nohud:not(.flat) :is(#hint,#tip,#snd,#bgm,#skybtn,#focuschip,#catbar,#heldbar,.needs,.actbar,.gscore,.yhud,#mp-chip,#mp-alert,#mp-mic,#mp-tgt,#mp-gaze,#mp-float,#cls-p){display:none!important}
+body.nohud:not(.flat) :is(#hint,#tip,#snd,#bgm,#skybtn,#keysbtn,#focuschip,#catbar,#heldbar,.needs,.actbar,.gscore,.yhud,#mp-chip,#mp-alert,#mp-mic,#mp-tgt,#mp-gaze,#mp-float,#cls-p){display:none!important}
 body.nohud #hudbtn{opacity:.25}body.nohud #hudbtn:hover{opacity:1}
 #tip{position:fixed;z-index:25;pointer-events:none;padding:6px 12px;border-radius:8px;background:rgba(10,12,20,.92);border:1px solid #3a4258;
   color:#fff;font-size:12px;opacity:0;transition:opacity .12s;white-space:nowrap}
@@ -114,21 +117,41 @@ body.flat #wallui{display:none!important}
 #tvweb.br{transform:none!important;pointer-events:auto;z-index:40;opacity:1!important;clip-path:none!important}
 body.flat #tvframe{display:none!important}
 
-/* header = kartu Pengaturan di kiosk; tersembunyi saat berjalan */
+/* header = isi tab Pengaturan di HP; di ruangan 3D tersembunyi selama belum dipasang di sana */
 body:not(.flat) header{display:none}
-body:not(.flat).settings::after{content:"";position:fixed;inset:0;background:rgba(3,5,10,.55);backdrop-filter:blur(3px);z-index:44}
-body:not(.flat).settings header{display:flex;flex-wrap:wrap;position:fixed;z-index:45;left:50%;top:50%;transform:translate(-50%,-50%);height:auto;width:min(680px,92vw);
-  padding:54px 22px 22px;gap:12px;border-radius:14px;background:rgba(10,14,24,.9);border:1px solid rgba(156,163,175,.55);
-  box-shadow:0 0 0 1px rgba(156,163,175,.12),0 0 50px rgba(156,163,175,.25),0 30px 80px rgba(0,0,0,.7)}
-body:not(.flat).settings header::before{content:"PENGATURAN";position:absolute;left:22px;top:16px;font:700 12px ui-monospace,Consolas,monospace;letter-spacing:.22em;color:#cbd5e1}
-body:not(.flat).settings header .grow{flex-basis:100%;height:0}
-body:not(.flat).settings header .brand{display:none}
-body:not(.flat).settings header select{max-width:100%;flex:1 1 100%}
-body:not(.flat) #closeS{display:none}
-body:not(.flat).settings #closeS{display:inline-block;position:absolute;right:16px;top:12px}
-body.flat #closeS{display:none}
-body.flat #gset,body.flat #ghset{display:none}
-body:not(.flat).settings header{max-height:92vh;overflow-y:auto}
+body:not(.flat) #mp-phone header{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px;padding:0;background:none;border:0;backdrop-filter:none}
+body:not(.flat) #mp-phone header .grow{flex-basis:100%;height:0}
+body:not(.flat) #mp-phone header .brand{display:none}
+body:not(.flat) #mp-phone header select{max-width:100%;flex:1 1 100%}
+#mp-phone .mp-set{flex:1;min-height:0;overflow:auto;padding:4px 12px 12px;display:none}
+body.flat #gset,body.flat #ghset,body.flat #gfx{display:none}
+#gfx{flex-basis:100%;display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid #3a4258;font-size:12px}
+#gfx:empty{display:none}
+#gfx .gfx-hw{color:#7dd3fc;overflow-wrap:anywhere}
+#gfx p{margin:0;color:#fbbf24}
+#gfx .gfx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+#gfx label{display:flex;flex-direction:column;gap:3px;color:#9aa4bd}
+body:not(.flat) #mp-phone header #gfx select{flex:none;width:100%}
+#fpsmeter{display:none;position:fixed;left:8px;bottom:8px;z-index:30;padding:2px 8px;border-radius:6px;background:rgba(0,0,0,.55);color:#86efac;font:600 11px ui-monospace,Consolas,monospace;pointer-events:none}
+body.flat #fpsmeter{display:none!important}
+#phonecam{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;gap:8px}
+#phonecam canvas{flex:1;min-height:0;max-width:100%;aspect-ratio:9/16;border-radius:14px;background:#000}
+#phonecam .pc-row{display:flex;gap:8px}
+#phonecam button,#recchip button{border:1px solid #2c3550;border-radius:99px;padding:5px 14px;background:#1b2440;color:#fff;cursor:pointer}
+#phonecam button.on{background:#b91c1c;border-color:#ef4444}
+#phonecam small{color:#8f9ab8;font-size:10px;text-align:center}
+#recchip{display:none;position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:75;align-items:center;gap:10px;padding:6px 14px;border-radius:99px;background:rgba(10,12,20,.9);border:1px solid #ef4444;color:#fca5a5;font:600 12px ui-monospace,Consolas,monospace;white-space:nowrap}
+#recchip.on{display:flex}body.flat #recchip{display:none}
+/* layar loading; animasinya hanya transform/opacity agar tetap bergerak saat shader dikompilasi. Hilang sendiri setelah 60 dtk bila ada galat */
+#boot{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:#0b0d14;pointer-events:none;
+  color:#e8ecff;font:600 15px system-ui,-apple-system,"Segoe UI",sans-serif;transition:opacity .4s;animation:boot-gone 0s 60s forwards}
+#boot i{width:44px;height:44px;border-radius:50%;border:4px solid #222844;border-top-color:#7c8cff;animation:boot-spin .9s linear infinite;will-change:transform}
+#boot span{font-weight:400;font-size:12px;color:#9aa4bd;opacity:0;animation:boot-show .6s 4s forwards}
+#boot.done{opacity:0}
+body.flat #boot{display:none}
+@keyframes boot-spin{to{transform:rotate(360deg)}}
+@keyframes boot-show{to{opacity:1}}
+@keyframes boot-gone{to{visibility:hidden}}
 #gset,#ghset,#cuset{flex-basis:100%;display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding-top:12px;border-top:1px solid #3a4258;font-size:12px}
 #ghset:empty,#cuset:empty{display:none}
 #gset form,#cuset form{display:flex;flex-direction:column;gap:8px;align-self:stretch}
@@ -139,11 +162,11 @@ body:not(.flat).settings header{max-height:92vh;overflow-y:auto}
 #cuset a{color:#93c5fd}
 
 /* Mode Fokus, papan Kanban, papan GitHub */
-#focuschip{position:fixed;top:12px;right:180px;z-index:20;display:none;height:34px;padding:0 14px;border-radius:99px;background:rgba(15,17,23,.88);border:1px solid #2c3550;color:#e6e8ee;font:600 12px system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
+#focuschip{position:fixed;top:12px;right:222px;z-index:20;display:none;height:34px;padding:0 14px;border-radius:99px;background:rgba(15,17,23,.88);border:1px solid #2c3550;color:#e6e8ee;font:600 12px system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
 #focuschip.on{display:block}
 #focuschip[data-phase=focus]{border-color:#f87171}
 #focuschip[data-phase=break]{border-color:#4ade80}
-body.flat #focuschip,body.settings #focuschip{display:none}
+body.flat #focuschip{display:none}
 #wallui .wu-focus .wu-time{text-align:center;font:700 52px ui-monospace,Consolas,monospace}
 #wallui .wu-hint{margin:0;text-align:center;color:#9aa4bd}
 #wallui #cuset{flex:none}
@@ -250,6 +273,10 @@ body:not(.flat) #panel{--acc:var(--fx);--acc2:var(--fx)}
 .editbar .eb-hint{color:var(--mut);font-size:10.5px}
 .editbar.hbar{top:14px;bottom:auto;border-color:#38bdf8}
 .editbar.hbar .eb-top b{color:#7dd3fc}
+.editbar.buildbar{left:12px;top:60px;bottom:auto;transform:none;width:270px;align-items:stretch;max-height:calc(100vh - 80px);overflow:auto;border-color:#38bdf8}
+.buildbar .bb-title{font-size:13px;color:#7dd3fc}.buildbar .bb-head{color:#7dd3fc;border-top:1px solid #2a3040;padding-top:6px}
+.buildbar .bb-status{color:#fde68a;min-height:30px}
+.buildbar .bb-row{justify-content:space-between;gap:8px}.buildbar .bb-row>span{flex:1}.buildbar .bb-row input[type=range]{width:100px}
 .editbar label{display:inline-flex;align-items:center;gap:4px;color:var(--mut)}
 .editbar select{background:#161923;color:#fff;border:1px solid #2a3040;border-radius:6px;padding:4px 6px;font-size:12px}
 .editbar input[type=color]{width:30px;height:24px;padding:0;border:1px solid #2a3040;border-radius:6px;background:none;cursor:pointer}

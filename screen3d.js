@@ -237,7 +237,7 @@
 
     /* ---------- buka / tutup ---------- */
     // s: { id, pos:[x,y,z], yaw, width (dunia), size:[W,H] (rancangan), tilt, turn, near (z terdepan), extra:[[x,y,z]] yang juga harus terlihat,
-    //      draw(ui), onClose(), refresh (detik), onWheel(dir) }
+    //      draw(ui), onClose(), refresh (detik), onWheel(dir), onKey(event) -> true bila dipakai }
     function open(s) {
       hide();
       spec = s; [W, H] = s.size; born = last = performance.now(); unit = s.width / W;
@@ -265,11 +265,12 @@
       const done = spec.onClose; hide(); if (done) done();
     }
 
-    function view() {
+    // fov/aspect lain dipakai kamera HP (video tegak)
+    function view(fov = camera.fov, aspect = camera.aspect) {
       if (!spec) return null;
       const near = spec.near ?? 60, p = group.position, yaw = (spec.yaw || 0) + (spec.turn || 0), tilt = spec.tilt || 0;
       const corners = [[-W / 2, -H / 2], [W / 2, -H / 2], [-W / 2, H / 2], [W / 2, H / 2]].map(([x, y]) => [x, y, near]);
-      const d = fitDistance([...corners, ...(spec.extra || [])], spec.turn || 0, tilt, camera.fov, camera.aspect) * unit;
+      const d = fitDistance([...corners, ...(spec.extra || [])], spec.turn || 0, tilt, fov, aspect) * unit;
       return { pos: [p.x + Math.sin(yaw) * Math.cos(tilt) * d, p.y + Math.sin(tilt) * d, p.z + Math.cos(yaw) * Math.cos(tilt) * d], look: [p.x, p.y, p.z] };
     }
     // posisi piksel layar (CSS) dari persegi [tengahX, tengahY, w, h] di panggung, untuk menempelkan elemen HTML
@@ -306,10 +307,15 @@
       const now = performance.now();
       if (dirty || (spec.refresh && now - drawnAt > spec.refresh * 1000) || (active && Math.floor(now / 500) !== Math.floor(drawnAt / 500))) draw();
       animate(now);
+      paint(renderer);
+    }
+    // gambar panggung di atas isi viewport, tanpa memajukan animasi
+    function paint(renderer, cam = camera) {
+      if (!spec) return;
       const auto = renderer.autoClear;
       renderer.autoClear = false; renderer.clearDepth();
       if (renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
-      renderer.render(scene, camera); renderer.autoClear = auto;
+      renderer.render(scene, cam); renderer.autoClear = auto;
     }
 
     /* ---------- pointer & keyboard ---------- */
@@ -364,6 +370,7 @@
       if (!spec || /^F\d+$/.test(e.key)) return;
       e.stopImmediatePropagation();
       if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) close(); return; }
+      if (!active && spec.onKey && !e.ctrlKey && !e.metaKey && !e.altKey && spec.onKey(e)) { e.preventDefault(); dirty = true; return; }
       if (e.key === 'Tab') {
         e.preventDefault();
         if (order.length) focus(order[(order.indexOf(active) + (e.shiftKey ? order.length - 1 : 1)) % order.length]);
@@ -376,7 +383,7 @@
     }, true);
 
     return {
-      open, close, hide, view, frame, screenRect, set, get, focus,
+      open, close, hide, view, frame, paint, screenRect, set, get, focus,
       redraw() { if (spec) dirty = true; },
       get isOpen() { return !!spec; },
       get id() { return spec ? spec.id : ''; },

@@ -1,0 +1,145 @@
+/* Pengaturan grafis: preset, deteksi kemampuan perangkat, dan panel di tab Pengaturan HP. */
+(() => {
+  const KEY = 'ddGfx';
+
+  const PRESETS = {
+    low: { res: 0.75, adaptive: true, fps: 0, aa: 'off', shadow: 1024, ao: 0, bloom: 0, env: false, grade: false, vignette: false, sharpen: false, mirror: 'low', lights: 3, aniso: 1 },
+    medium: { res: 1, adaptive: true, fps: 0, aa: 'fxaa', shadow: 2048, ao: 1, bloom: 1, env: true, grade: true, vignette: true, sharpen: false, mirror: 'med', lights: 5, aniso: 4 },
+    high: { res: 1, adaptive: true, fps: 0, aa: 'msaa2', shadow: 2048, ao: 2, bloom: 1, env: true, grade: true, vignette: true, sharpen: true, mirror: 'med', lights: 5, aniso: 8 },
+    ultra: { res: 1.25, adaptive: true, fps: 0, aa: 'msaa4', shadow: 4096, ao: 2, bloom: 2, env: true, grade: true, vignette: true, sharpen: true, mirror: 'high', lights: 8, aniso: 16 },
+  };
+  const NAMES = { low: 'Rendah', medium: 'Sedang', high: 'Tinggi', ultra: 'Ultra' };
+  const ORDER = ['low', 'medium', 'high', 'ultra'];
+  const onOff = [[true, 'Aktif'], [false, 'Mati']];
+  // [kunci, judul, [[nilai, label]]]
+  const FIELDS = [
+    ['res', 'Skala resolusi', [[0.6, '60%'], [0.75, '75%'], [1, '100%'], [1.25, '125%'], [1.5, '150% (supersampling)']]],
+    ['adaptive', 'Resolusi otomatis saat berat', onOff],
+    ['fps', 'Batas FPS', [[0, 'Ikut layar (VSync)'], [30, '30 (seperti konsol)'], [60, '60'], [120, '120']]],
+    ['aa', 'Anti-aliasing', [['off', 'Mati'], ['fxaa', 'FXAA'], ['msaa2', 'MSAA 2x'], ['msaa4', 'MSAA 4x']]],
+    ['shadow', 'Kualitas bayangan', [[0, 'Mati'], [1024, 'Rendah (1024)'], [2048, 'Tinggi (2048)'], [4096, 'Ultra (4096)']]],
+    ['ao', 'Ambient occlusion', [[0, 'Mati'], [1, 'Rendah'], [2, 'Tinggi']]],
+    ['bloom', 'Bloom (pendar cahaya)', [[0, 'Mati'], [1, 'Normal'], [2, 'Kuat']]],
+    ['env', 'Pantulan & cahaya lingkungan', onOff],
+    ['grade', 'Warna sinematik', onOff],
+    ['vignette', 'Vignette', onOff],
+    ['sharpen', 'Penajaman gambar', onOff],
+    ['mirror', 'Kualitas cermin', [['low', 'Rendah'], ['med', 'Sedang'], ['high', 'Tinggi']]],
+    ['lights', 'Lampu dinamis', [[3, '3'], [5, '5'], [8, '8']]],
+    ['aniso', 'Filter tekstur (anisotropic)', [[1, '1x'], [4, '4x'], [8, '8x'], [16, '16x']]],
+  ];
+
+  /* ---------- deteksi perangkat ---------- */
+  // tingkat GPU dari nama renderer WebGL: 0 = rendah ... 3 = ultra
+  function gpuTier(name) {
+    const s = String(name || '').toLowerCase();
+    if (!s) return 1;
+    if (/swiftshader|llvmpipe|software|basic render/.test(s)) return 0;
+    let m;
+    if ((m = s.match(/rtx\s*a?(\d{4})/))) return +m[1] >= 3060 || (+m[1] >= 2070 && +m[1] < 3000) || +m[1] >= 4050 ? 3 : 2;
+    if ((m = s.match(/gtx\s*(\d{3,4})(\s*ti)?/))) {
+      const n = +m[1];
+      if (n >= 1060) return n === 1650 ? 1 : 2;
+      return n === 970 || n === 980 ? 2 : 1;
+    }
+    if (/geforce\s*(mx|gt)\s*\d/.test(s)) return 1;
+    if ((m = s.match(/\brx\s*(\d{3,4})/))) {
+      const n = +m[1];
+      if (n >= 5600) return 3;
+      return n >= 5000 || (n >= 470 && n <= 590) ? 2 : 1;
+    }
+    if (/apple (m\d|gpu)/.test(s)) return 2;
+    if (/arc.*a7\d\d|arc.*b5\d\d/.test(s)) return 2;
+    if (/iris|arc|radeon(\(tm\))? (graphics|vega|\d{3}m)/.test(s)) return 1;
+    if (/intel|mali|adreno|powervr|videocore/.test(s)) return 0;
+    return 1;
+  }
+
+  function recommend(hw) {
+    let t = gpuTier(hw.gpu);
+    if (hw.cores && hw.cores < 4) t = Math.min(t, 1);
+    if (hw.memory && hw.memory < 4) t = Math.min(t, 0);
+    // layar di atas 1440p: piksel jauh lebih banyak, turunkan satu tingkat
+    if (hw.pixels > 2560 * 1440 * 1.1) t = Math.max(0, t - 1);
+    return ORDER[t];
+  }
+
+  function gpuName(gl) {
+    try {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+    } catch (e) { return ''; }
+  }
+  // "ANGLE (NVIDIA, NVIDIA GeForce GTX 1060 (0x1C20) Direct3D11 ...)" -> "NVIDIA GeForce GTX 1060"
+  const shortGpu = (s) => {
+    const a = /^ANGLE \([^,]+,\s*(.*),[^,]*\)$/.exec(s);
+    return (a ? a[1] : s).replace(/\s*\(0x[0-9a-f]+\)/i, '').replace(/\s*(Direct3D|OpenGL|vs_)\w*.*$/i, '').trim();
+  };
+
+  function detect(gl) {
+    const dpr = window.devicePixelRatio || 1;
+    return {
+      gpu: gpuName(gl), cores: navigator.hardwareConcurrency || 0, memory: navigator.deviceMemory || 0,
+      pixels: Math.round(screen.width * dpr) * Math.round(screen.height * dpr),
+      width: Math.round(screen.width * dpr), height: Math.round(screen.height * dpr),
+    };
+  }
+
+  /* ---------- simpan & terapkan ---------- */
+  const clean = (cfg, base) => {
+    const out = { ...base };
+    if (cfg) for (const [k, , opts] of FIELDS) if (opts.some(([v]) => v === cfg[k])) out[k] = cfg[k];
+    return out;
+  };
+  // preset 'auto' mengikuti rekomendasi perangkat; 'custom' memakai nilai tersimpan
+  function resolve(saved, rec) {
+    const s = saved || {}, preset = s.preset === 'custom' || PRESETS[s.preset] ? s.preset : 'auto';
+    const cfg = preset === 'custom' ? clean(s.custom, PRESETS[rec]) : { ...PRESETS[preset === 'auto' ? rec : preset] };
+    return { preset, cfg, showFps: !!s.showFps };
+  }
+
+  function create(gl, onChange) {
+    const hw = detect(gl), rec = recommend(hw);
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { saved = null; }
+    let state = resolve(saved, rec), host = null;
+    const commit = (next) => {
+      saved = next; state = resolve(saved, rec);
+      try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* abaikan */ }
+      render(); onChange(state);
+    };
+    const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+    function select(title, opts, value, pick) {
+      const label = el('label', title), sel = el('select');
+      opts.forEach(([v, text], i) => { const o = el('option', text); o.value = i; o.selected = v === value; sel.appendChild(o); });
+      sel.addEventListener('change', () => pick(opts[+sel.value][0]));
+      label.appendChild(sel); return label;
+    }
+    function render() {
+      if (!host) return;
+      host.textContent = '';
+      host.appendChild(el('b', 'Grafis'));
+      const ram = hw.memory ? (hw.memory >= 8 ? '≥8' : hw.memory) + ' GB RAM' : '';
+      host.appendChild(el('span', [shortGpu(hw.gpu) || 'GPU tidak dikenal', hw.cores ? hw.cores + ' thread' : '', ram, hw.width + '×' + hw.height].filter(Boolean).join(' · ') + ' — disarankan: ' + NAMES[rec], 'gfx-hw'));
+      if (/intel/i.test(hw.gpu) && !/arc/i.test(hw.gpu)) host.appendChild(el('p', 'Aplikasi memakai GPU Intel. Bila laptop punya GPU NVIDIA/AMD, pilih "High performance" di Windows → Settings → Display → Graphics.'));
+      const grid = el('div', '', 'gfx-grid');
+      const presets = [['auto', 'Otomatis (' + NAMES[rec] + ')'], ...ORDER.map((k) => [k, NAMES[k]]), ['custom', 'Kustom']];
+      grid.appendChild(select('Preset', presets, state.preset, (v) => commit({ preset: v, custom: state.cfg, showFps: state.showFps })));
+      for (const [k, title, opts] of FIELDS) {
+        grid.appendChild(select(title, opts, state.cfg[k], (v) => commit({ preset: 'custom', custom: { ...state.cfg, [k]: v }, showFps: state.showFps })));
+      }
+      grid.appendChild(select('Penghitung FPS', onOff, state.showFps, (v) => commit({ ...saved, showFps: v })));
+      host.appendChild(grid);
+    }
+    return {
+      get cfg() { return state.cfg; },
+      get showFps() { return state.showFps; },
+      hardware: hw, recommended: rec,
+      settings(target) { host = target; render(); },
+    };
+  }
+
+  const api = { PRESETS, FIELDS, gpuTier, recommend, resolve, shortGpu, create };
+  if (typeof window !== 'undefined') window.DDGfx = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

@@ -12,9 +12,12 @@
   const store = typeof chrome !== 'undefined' && chrome.storage ? chrome.storage.local : null;
 
   let flat = false, renderer, visiting = false;
+  const appHeader = document.querySelector('header'); // di ruangan 3D isinya tampil di HP, di tampilan biasa jadi bar atas
   const setFlat = (f) => {
     flat = f;
-    document.body.classList.remove('settings', 'locked');
+    if (f) document.body.insertBefore(appHeader, $('msg'));
+    dispatchEvent(new CustomEvent('dd:flat'));
+    document.body.classList.remove('locked');
     if (document.pointerLockElement) document.exitPointerLock();
     document.body.classList.toggle('flat', f);
     $('mode3d').textContent = f ? 'Masuk ke ruangan 3D' : 'Tampilan biasa';
@@ -37,11 +40,16 @@
     http: (url, opts) => fetch(url, opts), gh: window.dd && window.dd.gh ? (path) => window.dd.gh(path) : null,
   });
 
-  const Perf = window.DDPerf, scaler = Perf.createResScaler({ min: 0.75, max: Math.min(devicePixelRatio, 1.5) });
-  let pr = scaler.value, idleDrawn = false;
+  const Perf = window.DDPerf;
+  let scaler, pr = 1, idleDrawn = false;
   try { renderer = new T.WebGLRenderer({ canvas, antialias: devicePixelRatio < 2, powerPreference: 'high-performance' }); }
   catch (e) { setFlat(true); $('mode3d').style.display = 'none'; return; }
-  renderer.setPixelRatio(pr);
+  const gfx = window.DDGfx.create(renderer.getContext(), () => applyGfx());
+  const post = window.DDPost.create(T, renderer), phonePost = window.DDPost.create(T, renderer); // phonePost: kamera HP
+  renderer.debug.onShaderError = (gl, program, vs, fs) => {
+    console.error('Shader gagal:', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs));
+    post.disable(); phonePost.disable();
+  };
   renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.3;
 
@@ -51,7 +59,7 @@
   // far 200: cukup untuk gedung kota dan kubah langit, tapi tetap membuang yang lebih jauh
   const camera = new T.PerspectiveCamera(72, 1, 0.05, 200);
   s3d = window.DDScreen.create({ T, canvas, camera });
-  const lights = Perf.createLightPool(T, scene, 5);
+  const lights = Perf.createLightPool(T, scene, gfx.cfg.lights);
 
   /* ---------- helpers ---------- */
   let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -62,7 +70,7 @@
   const cy = (rt, rb, h, m, p, par, seg = 28) => mesh(new T.CylinderGeometry(rt, rb, h, seg), m, p, par);
   const canvasTex = (w, h, draw) => {
     const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
-    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t;
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = gfx.cfg.aniso; return t;
   };
   const roundRect = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
 
@@ -177,8 +185,8 @@
   /* ---------- objek fitur ---------- */
   const items = [], pickables = [];
   const viewOf = (id) => (typeof App !== 'undefined' ? App.views : []).find((x) => x.id === id);
-  const titleOf = (id) => (id === 'settings' ? 'Pengaturan' : CUSTOM[id] ? CUSTOM[id].title : viewOf(id) ? viewOf(id).title : id);
-  const groupOf = (id) => (id === 'settings' ? 'Sistem' : CUSTOM[id] ? CUSTOM[id].group : viewOf(id) ? viewOf(id).group : 'Network');
+  const titleOf = (id) => (CUSTOM[id] ? CUSTOM[id].title : viewOf(id) ? viewOf(id).title : id);
+  const groupOf = (id) => (CUSTOM[id] ? CUSTOM[id].group : viewOf(id) ? viewOf(id).group : 'Network');
 
   function reg(id, g, face, dist, title) {
     Perf.bake(T, g); scene.add(g); g.updateMatrixWorld(true);
@@ -213,7 +221,7 @@
   const ringR = mesh(new T.TorusGeometry(0.5, 0.012, 8, 40), glow(0x38bdf8, 1.2), [0, 0.12, 0], radar); ringR.rotation.x = Math.PI / 2;
   reg('watcher', radar, 0, 3);
 
-  const scale = new T.Group(); scale.position.set(3.4, 0, -1.8);
+  const scale = new T.Group(); scale.position.set(1.9, 0, 11.35); scale.rotation.y = Math.PI;
   cy(0.28, 0.32, 0.06, legm, [0, 0.03, 0], scale); cy(0.03, 0.03, 1.0, metal, [0, 0.55, 0], scale);
   const scBeam = new T.Group(); scBeam.position.set(0, 1.05, 0); scBeam.rotation.z = 0.1; scale.add(scBeam);
   bx(1.4, 0.04, 0.05, metal, [0, 0, 0], scBeam);
@@ -221,7 +229,7 @@
     cy(0.006, 0.006, 0.5, metal, [x, -0.25, 0], scBeam);
     cy(0.22, 0.17, 0.035, new T.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.5, roughness: 0.3 }), [x, -0.5, 0], scBeam);
   });
-  reg('diff', scale, 0, 3.4);
+  reg('diff', scale, Math.PI, 3.4);
 
   const gauge = new T.Group(); gauge.position.set(1.7, 1.0, -4.5);
   cy(0.3, 0.34, 0.06, legm, [0, 0.03, 0], gauge); cy(0.04, 0.04, 0.5, metal, [0, 0.3, 0], gauge);
@@ -262,7 +270,7 @@
   reg('explorer', cab, 0, 3.2);
 
   // --- Page ---
-  const rack = new T.Group(); rack.position.set(7.3, 0, -3.2); rack.rotation.y = -Math.PI / 2;
+  const rack = new T.Group(); rack.position.set(7.5, 0, 7.7); rack.rotation.y = -Math.PI / 2;
   bx(1.0, 2.4, 0.9, mat(0x161821, { metalness: 0.6, roughness: 0.4 }), [0, 1.2, 0], rack);
   const leds = [];
   for (let i = 0; i < 9; i++) {
@@ -306,23 +314,23 @@
   reg('security', safe, 0, 2.8);
 
   const ped = (x, z) => { const g = new T.Group(); g.position.set(x, 0, z); cy(0.45, 0.5, 0.9, mat(0x2d3140, { metalness: 0.4 }), [0, 0.45, 0], g); return g; };
-  const domG = ped(5.6, 1.1), slabs = [];
+  const domG = ped(4.0, 11.35), slabs = [];
   [0x7c8cff, 0x38bdf8, 0xc084fc].forEach((c, i) => {
     const s = mesh(new T.BoxGeometry(0.8 - i * 0.1, 0.06, 0.6 - i * 0.05), new T.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.35, transparent: true, opacity: 0.7, roughness: 0.2 }), [0, 1.2 + i * 0.22, 0], domG);
     s.rotation.y = i * 0.5; s.userData.dyn = true; s.castShadow = false; slabs.push(s);
   });
-  reg('dom', domG, -0.9, 3.0);
+  reg('dom', domG, Math.PI, 3.0);
 
-  const alarm = new T.Group(); alarm.position.set(5.6, 0, 3.0);
+  const alarm = new T.Group(); alarm.position.set(6.8, 0, 11.3);
   bx(0.9, 0.06, 0.9, mat(0x2d3140), [0, 0.8, 0], alarm); [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]].forEach(([x, z]) => bx(0.06, 0.78, 0.06, legm, [x, 0.39, z], alarm));
   cy(0.24, 0.26, 0.12, mat(0x22252f), [0, 0.89, 0], alarm);
   const dome = mesh(new T.SphereGeometry(0.22, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), new T.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xff1111, emissiveIntensity: 1, transparent: true, opacity: 0.85 }), [0, 0.95, 0], alarm);
   const beam = bx(0.04, 0.12, 0.3, glow(0xffe0e0, 2), [0, 1.08, 0], alarm);
   const alarmLight = lights.add(new T.PointLight(0xff3030, 4, 5)); alarmLight.position.set(0, 1.2, 0); alarm.add(alarmLight);
   dome.userData.dyn = beam.userData.dyn = true; beam.castShadow = false;
-  reg('errors', alarm, -0.9, 2.8);
+  reg('errors', alarm, Math.PI, 2.8);
 
-  const poster = new T.Group(); poster.position.set(5.0, 3.1, -5.96);
+  const poster = new T.Group(); poster.position.set(7.96, 3.1, 10.75); poster.rotation.y = -Math.PI / 2;
   bx(2.4, 1.7, 0.05, mat(0x1a1d2b), [0, 0, 0], poster);
   const pm = new T.Mesh(new T.PlaneGeometry(2.2, 1.5), new T.MeshBasicMaterial({ toneMapped: false, map: canvasTex(440, 300, (g, w, h) => {
     g.fillStyle = '#e8dcc0'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(120,100,60,.35)'; for (let x = 0; x < w; x += 40) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } for (let y = 0; y < h; y += 40) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
@@ -330,40 +338,42 @@
     pts.forEach(([x, y], i) => { g.fillStyle = i === 4 ? '#16a34a' : '#dc2626'; g.beginPath(); g.arc(x, y, 11, 0, 7); g.fill(); });
     g.fillStyle = '#3b2f1e'; g.font = 'bold 28px Georgia, serif'; g.fillText('N', 395, 50);
   }) })); pm.position.z = 0.03; poster.add(pm);
-  reg('nav', poster, 0, 3.6);
+  reg('nav', poster, -Math.PI / 2, 3.6);
 
   // --- QA ---
-  const cam = new T.Group(); cam.position.set(-5.6, 0, -1.4); cam.rotation.y = 0.6;
-  for (let i = 0; i < 3; i++) { const lg = new T.Group(); lg.rotation.y = (i / 3) * Math.PI * 2; cy(0.03, 0.02, 1.5, legm, [0, 0.75, 0.17], lg).rotation.x = -0.22; cam.add(lg); }
-  const cb = new T.Group(); cb.position.y = 1.7; cam.add(cb);
-  bx(0.7, 0.42, 0.45, mat(0x1c1e27, { roughness: 0.4 }), [0, 0, 0], cb);
-  cy(0.14, 0.17, 0.3, mat(0x0d0e13, { metalness: 0.5 }), [0, 0, 0.35], cb).rotation.x = Math.PI / 2;
-  mesh(new T.CircleGeometry(0.1, 20), mat(0x3b82f6, { metalness: 0.8, roughness: 0.1, emissive: 0x0a1a44 }), [0, 0, 0.51], cb);
-  [-0.16, 0.16].forEach((x) => cy(0.2, 0.2, 0.06, mat(0x2a2d38), [x, 0.33, -0.05], cb).rotation.x = Math.PI / 2);
-  const recLed = mesh(new T.SphereGeometry(0.04), glow(0xff2222, 2), [0.28, 0.12, 0.24], cb); recLed.userData.dyn = true;
-  reg('recorder', cam, 0.9, 3.4);
+  // monitor perekam klik di meja kecil, di ruang kerja
+  const recDesk = new T.Group(); recDesk.position.set(7.05, 0, 9.8); recDesk.rotation.y = -Math.PI / 2;
+  const recWood = mat(0x8a6040, { roughness: 0.55 });
+  bx(1.15, 0.08, 0.7, recWood, [0, 0.86, 0], recDesk);
+  [[-0.5, -0.28], [0.5, -0.28], [-0.5, 0.28], [0.5, 0.28]].forEach(([x, z]) => bx(0.07, 0.82, 0.07, legm, [x, 0.41, z], recDesk));
+  bx(0.34, 0.03, 0.22, legm, [0, 0.915, -0.12], recDesk); bx(0.08, 0.2, 0.05, legm, [0, 1.02, -0.16], recDesk);
+  bx(1.0, 0.64, 0.06, mat(0x14161f, { roughness: 0.4 }), [0, 1.4, -0.14], recDesk);
+  const recScr = new T.Mesh(new T.PlaneGeometry(0.93, 0.57), new T.MeshBasicMaterial({ toneMapped: false, map: canvasTex(512, 314, (g, w, h) => {
+    g.fillStyle = '#0d1220'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#1b2440'; g.fillRect(0, 0, w, 44);
+    g.fillStyle = '#ef4444'; g.beginPath(); g.arc(28, 22, 10, 0, 7); g.fill();
+    g.fillStyle = '#fff'; g.font = '700 22px Segoe UI, sans-serif'; g.fillText('REC', 46, 30);
+    ['1  klik "Masuk"', '2  ketik email', '3  klik "Kirim"', '4  screenshot'].forEach((t, i) => {
+      const y = 66 + i * 58; g.fillStyle = '#141b2e'; g.fillRect(18, y, 226, 46); g.fillStyle = '#38bdf8'; g.fillRect(18, y, 6, 46);
+      g.fillStyle = '#cbd5e1'; g.font = '20px Consolas, monospace'; g.fillText(t, 34, y + 30);
+    });
+    g.fillStyle = '#e6e8ee'; g.fillRect(266, 66, 228, 220); g.fillStyle = '#2563eb'; g.fillRect(310, 206, 140, 40); g.fillStyle = '#c3c9d8'; g.fillRect(292, 104, 176, 26); g.fillRect(292, 146, 176, 26);
+    g.strokeStyle = '#fb7185'; g.lineWidth = 5; [16, 32].forEach((r) => { g.beginPath(); g.arc(398, 224, r, 0, 7); g.stroke(); });
+    g.fillStyle = '#fff'; g.strokeStyle = '#0b1220'; g.lineWidth = 3; g.beginPath();
+    [[398, 224], [398, 278], [412, 265], [422, 288], [434, 282], [424, 260], [443, 258]].forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.closePath(); g.fill(); g.stroke();
+  }) }));
+  recScr.position.set(0, 1.4, -0.107); recDesk.add(recScr);
+  bx(0.55, 0.035, 0.2, mat(0x242836), [-0.1, 0.918, 0.18], recDesk);
+  mesh(new T.SphereGeometry(0.06, 16, 12), mat(0x3a3f55), [0.34, 0.935, 0.18], recDesk).scale.set(1, 0.6, 1.4);
+  const recLed = mesh(new T.SphereGeometry(0.035), glow(0xff2222, 2), [0.42, 1.76, -0.14], recDesk); recLed.userData.dyn = true;
+  reg('recorder', recDesk, -Math.PI / 2, 2.8);
 
-  const chaosG = ped(-5.4, 2.0);
+  const chaosG = ped(5.3, 11.35);
   const knot = mesh(new T.TorusKnotGeometry(0.26, 0.075, 90, 12), new T.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xff5a00, emissiveIntensity: 0.9, roughness: 0.3 }), [0, 1.45, 0], chaosG);
   knot.userData.dyn = true; knot.castShadow = false;
   const sparks = []; for (let i = 0; i < 6; i++) { const sp = mesh(new T.TetrahedronGeometry(0.07), glow(0xfde047, 2), [0, 1.45, 0], chaosG); sp.userData.dyn = true; sp.castShadow = false; sparks.push({ m: sp, a: i, r: 0.5 + rnd() * 0.2 }); }
-  reg('chaos', chaosG, 0.9, 3.0);
-
-  // --- Sistem: kiosk pengaturan (pilih tab, attach, tampilan biasa) ---
-  const kiosk = new T.Group(); kiosk.position.set(-3.0, 0, -1.0); kiosk.rotation.y = 0.5;
-  cy(0.35, 0.4, 0.08, legm, [0, 0.04, 0], kiosk); cy(0.06, 0.06, 1.0, legm, [0, 0.55, 0], kiosk);
-  const kscr = new T.Group(); kscr.position.set(0, 1.3, 0); kscr.rotation.x = -0.35; kiosk.add(kscr);
-  bx(0.9, 0.62, 0.06, mat(0x1a1c25), [0, 0, 0], kscr);
-  const gearScr = new T.Mesh(new T.PlaneGeometry(0.82, 0.54), new T.MeshBasicMaterial({ toneMapped: false, map: canvasTex(512, 340, (g, w, h) => {
-    g.fillStyle = '#10131c'; g.fillRect(0, 0, w, h); g.translate(256, 140); g.fillStyle = '#9ca3af';
-    for (let i = 0; i < 8; i++) { g.save(); g.rotate((i * Math.PI) / 4); g.fillRect(-14, -96, 28, 40); g.restore(); }
-    g.beginPath(); g.arc(0, 0, 70, 0, 7); g.fill(); g.fillStyle = '#10131c'; g.beginPath(); g.arc(0, 0, 32, 0, 7); g.fill();
-    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#e6e8ee'; g.font = '600 36px Segoe UI, sans-serif'; g.textAlign = 'center'; g.fillText('Pengaturan', 256, 300);
-  }) }));
-  gearScr.position.z = 0.035; kscr.add(gearScr);
-  const ledOn = glow(0x34d399, 2.5), ledOff = glow(0xf87171, 2.5);
-  const kioskLed = mesh(new T.SphereGeometry(0.035), ledOff, [0.38, -0.25, 0.04], kscr); kioskLed.userData.dyn = true;
-  reg('settings', kiosk, 0.5, 2.4);
+  reg('chaos', chaosG, Math.PI, 3.0);
 
   // --- Koding (hanya aplikasi desktop): satu komputer di tengah meja utama ---
   let spinVinyl = null, lyrWall = null, pcSnap = null, pcRemote = null, pcLive = 0;
@@ -474,9 +484,9 @@
   }
 
   /* ---------- cahaya ---------- */
-  scene.add(new T.HemisphereLight(0xaab4ff, 0x3a3028, 1.05));
+  const hemi = new T.HemisphereLight(0xaab4ff, 0x3a3028, 1.05); scene.add(hemi);
   const sun = new T.DirectionalLight(0xffffff, 1.1); sun.position.set(5, 9, 7); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 30 }); sun.shadow.bias = -0.0006; scene.add(sun);
+  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 30 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.015; scene.add(sun);
   const warm = lights.add(new T.PointLight(0xffc27a, 28, 16)); warm.position.set(0, 3.8, -1.5); scene.add(warm);
 
   /* ---------- kamera & input ---------- */
@@ -486,12 +496,12 @@
   const p = { x: 0, z: -0.4, yaw: 0, pitch: -0.05, vx: 0, vz: 0, bob: 0, ey: EYE, fy: 0, sit: null };
   const focus = window.DDFocus.create({ store, wall, muted: () => SFX.muted, sitting: () => !!p.sit, changed: () => { idleDrawn = false; } });
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const solids = [[-2.8, 2.8, -5.0, -2.8], [3.4, 4.4, -5.3, -4.4], [5.0, 6.15, -5.7, -4.75], [6.85, 7.75, -3.7, -2.7], [7.4, 8, -0.6, 2.4], [5.15, 6.05, 2.55, 3.45], [-3.4, -2.6, -1.4, -0.6], [3.1, 3.7, -2.1, -1.5]].concat(DESKTOP ? [[-8, -6.6, -1.1, 1.1]] : []);
-  const discs = [[5.6, 1.1, 0.5], [-5.4, 2.0, 0.5], [-5.6, -1.4, 0.5], [-7.2, -5.2, 0.45], [3.0, 4.8, 0.35], [0.2, -2.2, 0.4], [-3.0, 3.8, 0.35]];
+  const solids = [[-2.8, 2.8, -5.0, -2.8], [3.4, 4.4, -5.3, -4.4], [5.0, 6.15, -5.7, -4.75], [7.05, 7.95, 7.2, 8.2], [7.4, 8, -0.6, 2.4], [6.35, 7.25, 10.85, 11.75], [1.6, 2.2, 11.05, 11.65]].concat(DESKTOP ? [[-8, -6.6, -1.1, 1.1]] : []);
+  const discs = [[4.0, 11.35, 0.5], [5.3, 11.35, 0.5], [7.05, 9.8, 0.55], [-7.2, -5.2, 0.45], [3.0, 4.8, 0.35], [0.2, -2.2, 0.4], [-3.0, 3.8, 0.35]];
   let lMode = 'rapat';
   // tinggi lantai di posisi dunia (hanya ruang kuliah di Ruang Bersama yang bertingkat)
   const floorAt = (x, z) => (x > 100 ? window.DDMeetRoom.floorY(lMode, x - 200, z) : 0);
-  const blocked = (x, z, ignoreDoors) => (x > 100 ? !window.DDMeetRoom.inside(lMode, x - 200, z) : !walkable(x, z, ignoreDoors))
+  const blocked = (x, z, ignoreDoors) => (x > 100 ? !window.DDMeetRoom.inside(lMode, x - 200, z) : !walkable(x, z, ignoreDoors) || window.DDBuild.stairSolid(x, z, rooms))
     || solids.some(([a, b, c, d]) => x > a - R && x < b + R && z > c - R && z < d + R)
     || discs.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r + R);
   function turnTo(it, ms = 600) {
@@ -740,7 +750,8 @@
         poseAv(r.g, r.parts, r.cx, r.cz, r.cyaw, r.pitch, top, sit, moving ? 1 : 0, r.bob, r.emo, hy);
         if (cat.holder() === r.id) cradle(r.parts);
       }
-      holdBook(r.g, r.parts, r.act || r.emo || cat.holder() === r.id ? null : r.book, sit ? 1.45 : EYE);
+      const busy = r.act || r.emo || cat.holder() === r.id;
+      holdItems(r.g, r.parts, busy ? null : r.book, busy ? '' : r.phone, sit ? 1.45 : EYE);
       lipSync(r.parts, r.id, r.talk);
       const fy = floorAt(r.cx, r.cz); r.fy = r.fy == null ? fy : r.fy + (fy - r.fy) * k; r.g.position.y += r.fy; top += r.fy;
       // apakah dia sedang menatapku? (arah pandang ~12 derajat ke arahku, jarak < 10)
@@ -828,7 +839,7 @@
     },
     // aksiku untuk disiarkan ke pemain lain (null = tidak sedang beraksi)
     get myAct() {
-      const pc = inH && !visiting && mode === 'open' && cur && cur !== 'settings';
+      const pc = inH && !visiting && mode === 'open' && cur;
       const k = pact ? pact.k : performance.now() - bowlAt < 1500 ? 'bowl' : pc ? 'pc' : inH && p.sit ? 'sit' : '';
       if (!k) return null;
       const a = (pact && pact.anchor) || { x: p.sit ? p.sit.tx : p.x, z: p.sit ? p.sit.tz : p.z, yaw: p.sit ? p.sit.yaw : p.yaw };
@@ -840,6 +851,8 @@
     catHeld(id, v) { if (!inH || !v || !remote.has(id)) return; if (v.c === true) cat.hold(id); else cat.release(id, v.x, v.z); },
     get myBook() { return books.held; },
     bookHeld(id, v) { const r = remote.get(id); if (r) { r.book = window.DDBooks.bookInfo(v); idleDrawn = false; } },
+    get myPhone() { return myPhone(); },
+    phoneHeld(id, v) { const r = remote.get(id); if (r) { r.phone = v; idleDrawn = false; } },
     pos(id) { const r = remote.get(id); return r ? { x: r.cx - RX, z: r.cz } : null; },
     // posisi terakhir dari jaringan (tetap terbarui walau render sedang berhenti)
     at(id) { const r = remote.get(id); return r ? { x: r.tx - RX, z: r.tz } : null; },
@@ -871,7 +884,7 @@
   const LOOK = { back: [0, 0.05], left: [Math.PI / 2, 0.05], right: [-Math.PI / 2, 0.05], floor: [0, -0.95] };
   window.DDRoom = {
     lounge: loungeApi,
-    get tools() { return items.filter((i) => !CUSTOM[i.id] && i.id !== 'settings').map((i) => ({ id: i.id, title: i.title, group: i.group, color: i.color })); },
+    get tools() { return items.filter((i) => !CUSTOM[i.id]).map((i) => ({ id: i.id, title: i.title, group: i.group, color: i.color })); },
     emote(name) { myEmo = name; myEmoT = performance.now() + 2500; idleDrawn = false; },
     player(cfg) { avCfg = window.DDAvatar.norm(cfg); buildBody(); idleDrawn = false; },
     get playerCfg() { return { ...avCfg }; },
@@ -1338,7 +1351,7 @@
     return h ? { it: h.object.userData.item, d: h.distance } : null;
   }
   // teras terbuka dihitung luar rumah
-  const indoors = () => inRoom(camera.position.x, camera.position.z) && !roomAt(camera.position.x, camera.position.z).open;
+  const indoors = () => !p.up && inRoom(camera.position.x, camera.position.z) && !roomAt(camera.position.x, camera.position.z).open;
   // duduk di kursi/sofa: kamera turun ke tinggi mata duduk, berdiri dengan WASD / Esc / Spasi
   let seatHover = null, mirrorHover = false, bowlHover = null;
   function turnYaw(yaw, ms = 450) {
@@ -1424,13 +1437,13 @@
   document.addEventListener('mousemove', (e) => {
     if (mode !== 'free' || flat || editing || pedit || TOUCH || mpOpen()) return;
     // putar kamera dari gerak mouse hanya di mode crosshair (kursor terkunci); mode kursor bebas tidak memutar
-    if (!locked || document.pointerLockElement !== canvas || document.body.classList.contains('settings')) return;
+    if (!locked || document.pointerLockElement !== canvas) return;
     p.yaw -= e.movementX * 0.0022 * camera.fov / FOV; p.pitch = clamp(p.pitch - e.movementY * 0.0022 * camera.fov / FOV, -1.4, 1.4);
   });
   document.addEventListener('pointerlockerror', () => { lockTries = Math.max(lockTries, 4); });
   // gestur apa pun di halaman (bukan UI) memicu kunci mouse
   const gestureLock = (e) => {
-    if (mode === 'free' && !flat && !editing && !pedit && !locked && !gameOpen() && !mpOpen() && !document.body.classList.contains('settings') && !e.target.closest('#panel, header, .editbar, #catbar, #heldbar, #catname, #wallui, #tvweb, #mp-phone, #mp-emo, #mp-logs, #mp-gate, input, select, textarea, button, a')) tryLock();
+    if (mode === 'free' && !flat && !editing && !pedit && !locked && !gameOpen() && !mpOpen() && !e.target.closest('#panel, header, .editbar, #catbar, #heldbar, #catname, #wallui, #tvweb, #mp-phone, #mp-emo, #mp-logs, #mp-gate, input, select, textarea, button, a')) tryLock();
   };
   addEventListener('pointerdown', gestureLock, { capture: true });
   addEventListener('mousedown', gestureLock, { capture: true });
@@ -1448,7 +1461,7 @@
   }
   // tombol jalan juga merupakan gestur: langsung masuk mode tanpa kursor
   addEventListener('keydown', (e) => {
-    if (mode === 'free' && !editing && !pedit && !locked && !gameOpen() && !document.body.classList.contains('settings') && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) tryLock();
+    if (mode === 'free' && !editing && !pedit && !locked && !gameOpen() && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) tryLock();
   });
 
   const keys = new Set();
@@ -1474,18 +1487,32 @@
   };
   setHud(!!localStorage.getItem('nohud'));
   hudBtn.addEventListener('click', () => { hudBtn.blur(); toggleHud(); });
+  // bar bantuan tombol: tersembunyi sampai diminta
+  const keysBtn = $('keysbtn');
+  const setKeys = (shown) => {
+    document.body.classList.toggle('keys', shown);
+    keysBtn.title = (shown ? 'Sembunyikan' : 'Tampilkan') + ' bantuan tombol (/)';
+    keysBtn.setAttribute('aria-pressed', shown);
+  };
+  const toggleKeys = () => {
+    const shown = !document.body.classList.contains('keys');
+    setKeys(shown); localStorage.setItem('keyhint', shown ? '1' : '');
+  };
+  setKeys(!!localStorage.getItem('keyhint'));
+  keysBtn.addEventListener('click', () => { keysBtn.blur(); toggleKeys(); });
   SFX.load().then(() => { syncSnd(); syncBgm(); });
   addEventListener('pointerdown', () => SFX.unlock(), { capture: true });
   addEventListener('keydown', () => SFX.unlock(), { capture: true });
   document.addEventListener('click', (e) => {
     const b = e.target.closest('#panel button, #panel .tab, #panel a, header button, header select');
-    if (b && !/^(mode3d|closeP|closeS)$/.test(b.id)) SFX.click();
+    if (b && !/^(mode3d|closeP)$/.test(b.id)) SFX.click();
   });
   addEventListener('keydown', (e) => {
     if (gameOpen()) return;
     if (e.key === 'Escape') { if (p.sit && mode === 'free') { standUp(); return; } if (activeCustom && document.activeElement.closest('.cust')) return; closeItem(); return; }
     if (e.key.toLowerCase() === 'm' && !flat && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) { SFX.setMuted(!SFX.muted); syncSnd(); return; }
     if (e.key.toLowerCase() === 'j' && !flat && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) { toggleBgm(); return; }
+    if ((e.key === '/' || e.key === '?') && !flat && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) { e.preventDefault(); toggleKeys(); return; }
     // B: mode dekorasi (hanya di ruangan sendiri, tidak di Ruang Bersama)
     if (e.key.toLowerCase() === 'b' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !flat && !inL && !pedit && !PH.placing && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) {
       if (editing) stopEdit(); else { endAct(true); startEdit(); }
@@ -1496,6 +1523,7 @@
     // tombol yang masih tertahan (auto-repeat) saat baru duduk tidak boleh langsung membuat berdiri
     if (p.sit && (k === 'e' ? !hover && !bowlHover : ['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown'].includes(k))) { if (!e.repeat) standUp(); return; }
     if (k === 'z' && !pedit && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { zoom = !zoom; return; }
+    if (k === 'x' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !inL && !editing && !pedit) { startBuild(); return; }
     if (k === 'i' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { toggleHud(); return; }
     if (k === 'y' && !pedit && !editing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); focus.open(); return; }
     if (k === 'p' && yard && !inL && !pedit && !editing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); weather.menu(); SFX.click(); return; }
@@ -1560,7 +1588,7 @@
     return e;
   }
   const supOf = (min) => Math.round(min * 20) / 20;
-  const BASE_COL = { explorer: [solids[1], 'r'], security: [solids[2], 'r'], state: [solids[3], 'r'], stack: [solids[4], 'r'], errors: [solids[5], 'r'], settings: [solids[6], 'r'], spotify: [solids[8], 'r'], diff: [solids[7], 'r'], dom: [discs[0], 'd'], chaos: [discs[1], 'd'], recorder: [discs[2], 'd'], decor: [discs[6], 'd'] };
+  const BASE_COL = { explorer: [solids[1], 'r'], security: [solids[2], 'r'], state: [solids[3], 'r'], stack: [solids[4], 'r'], errors: [solids[5], 'r'], spotify: [solids[7], 'r'], diff: [solids[6], 'r'], dom: [discs[0], 'd'], chaos: [discs[1], 'd'], recorder: [discs[2], 'd'], decor: [discs[6], 'd'] };
   [desk, plant1, plant2].forEach((g) => Perf.bake(T, g));
   [['meja-utama', 'Meja utama', desk, solids[0], 'r', { table: { hw: 2.8, hd: 1.1, h: 1 }, floorOnly: true }],
     ['kursi', 'Kursi kantor', chair, discs[5], 'd', { floorOnly: true, seat: 'chair' }],
@@ -1569,9 +1597,10 @@
     const e = mkEnt({ id, name, g, ...extra }); attachCol(e, arr, type);
   });
   items.forEach((it) => {
-    const g = it.g, box = new T.Box3().setFromObject(g); if (box.min.y > 1.5) return; // panel/poster di dinding tidak dipindah
-    const size = box.getSize(new T.Vector3()), sup = box.min.y > 0.5 ? supOf(box.min.y) : 0, r = g.rotation.y;
-    const e = mkEnt({ id: it.id, name: it.title, g, it, sup, floorOnly: sup === 0 && (size.y > 1.6 || Math.max(size.x, size.z) > 1.3) });
+    const g = it.g, box = new T.Box3().setFromObject(g), onWall = it.id === 'nav'; if (!onWall && box.min.y > 1.5) return; // panel di dinding tidak dipindah, kecuali poster peta
+    const size = box.getSize(new T.Vector3()), sup = !onWall && box.min.y > 0.5 ? supOf(box.min.y) : 0, r = g.rotation.y;
+    const e = mkEnt(onWall ? { id: it.id, name: it.title, g, it, wall: true, ww: 1.2, wh: 0.85, dp: 0.04 }
+      : { id: it.id, name: it.title, g, it, sup, floorOnly: sup === 0 && (size.y > 1.6 || Math.max(size.x, size.z) > 1.3) });
     const [fx, fz] = toLocal(it.focus.tx - g.position.x, it.focus.tz - g.position.z, r), [lx, lz] = toLocal(it.label.position.x - g.position.x, it.label.position.z - g.position.z, r);
     it.off = { fx, fz, lx, lz }; it.ty0 = it.focus.ty; it.az0 = it.focus.az; it.by0 = it.label.userData.base;
     const c = BASE_COL[it.id]; if (c && c[0]) attachCol(e, c[0], c[1]);
@@ -1608,16 +1637,24 @@
     window.DDAvatar.build({ T, mesh, mat, rbox }, body, parts, cfg);
   }
   let myEmo = null, myEmoT = 0, myBook = null;
-  const poseBody = () => { const sit = !!p.sit; if (myEmo && performance.now() > myEmoT) myEmo = null; poseAv(body, parts, p.x, p.z, p.yaw, p.pitch, p.ey, sit, Math.min(1, Math.hypot(p.vx, p.vz) / 2.8) * (sit ? 0 : 1), p.bob, myEmo); body.position.y = p.fy; lipSync(parts, null); holdBook(body, parts, pedit || myEmo || pact ? null : myBook, p.ey); };
+  // pose HP-ku ('' bila tangan sedang dipakai hal lain)
+  const myPhone = () => {
+    const P = window.DDPhone;
+    if (!P || pedit || myEmo || pact || cat.carried()) return '';
+    return window.DDPhoneCam.holdMode(!!(window.DDMulti && window.DDMulti.phoneOpen), P.live, P.front);
+  };
+  // HP di tangan kanan; buku pindah ke tangan kiri
+  const holdItems = (body, parts, book, phone, e) => { holdBook(body, parts, book, e, !!phone); window.DDPhoneCam.holdPhone(T, body.userData, parts, phone); };
+  const poseBody = () => { const sit = !!p.sit; if (myEmo && performance.now() > myEmoT) myEmo = null; poseAv(body, parts, p.x, p.z, p.yaw, p.pitch, p.ey, sit, Math.min(1, Math.hypot(p.vx, p.vz) / 2.8) * (sit ? 0 : 1), p.bob, myEmo); body.position.y = p.fy; lipSync(parts, null); holdItems(body, parts, pedit || myEmo || pact ? null : myBook, myPhone(), p.ey); };
   // buku di depan dada avatar; kedua lengan menopang dan kepala menunduk membacanya
-  function holdBook(body, parts, info, e) {
+  function holdBook(body, parts, info, e, oneHand) {
     const u = body.userData, key = info ? info.color + '|' + info.title : '';
     if (u.book && u.book.userData.key !== key) { body.remove(u.book); u.book = null; }
     if (!info) return;
     if (!u.book) { u.book = window.DDBooks.heldProp(T, info.color, info.title); u.book.rotation.x = -0.75; }
     if (u.book.parent !== body) body.add(u.book);
-    u.book.position.set(0, e - 0.45, -0.44);
-    parts.arms.forEach((a, i) => { a.rotation.x = 0.95; a.rotation.z = (i ? -1 : 1) * 0.14; });
+    u.book.position.set(oneHand ? -0.22 : 0, e - 0.45, oneHand ? -0.38 : -0.44);
+    parts.arms.forEach((a, i) => { if (oneHand && i) return; a.rotation.x = 0.95; a.rotation.z = (i ? -1 : 1) * 0.14; });
     parts.head.rotation.x = Math.min(parts.head.rotation.x, -0.22);
   }
   function poseAv(body, parts, x, z, yaw, pitch, e, sit, sp, bob, emo, headYaw) {
@@ -1720,7 +1757,9 @@
   }
 
   /* ---------- rumah: dinding berlubang, atap, tembok luar, halaman ---------- */
-  const HKEY = 'house', WTH = 0.05, OV = 0.45, MAXROOM = 8, LIM = 24;
+  const HKEY = 'house', WTH = 0.05, OV = 0.45, MAXROOM = 20;
+  const PARTS = {}; let builder = null, roofMatOf = null; // mode bangun (build.js)
+  let delivery = null; // tukang antar (delivery.js)
   const hs = { roof: 'pelana', roofC: 0x8a3b2e, wall: 'bata', wallC: 0xd08a6a, frame: 0xf1f5f9 };
   const houseG = new T.Group(); scene.add(houseG); const roofs = [];
   let yard = null; // dunia luar (outdoor.js), dibuat setelah pagar
@@ -1785,8 +1824,11 @@
     });
     return cuts;
   }
+  // desain atap ruangan; tanpa desain sendiri ikut gaya rumah
+  const roofStyle = (r) => r.roof || { shape: r.stairs ? 'datar' : hs.roof, pitch: 1, glass: false };
   function roofMesh(r) {
-    const w = r.x1 - r.x0, d = r.z1 - r.z0, rh = clamp(Math.min(w, d) * 0.3, 1, 2.4);
+    const st = roofStyle(r), rm = r.roof ? (roofMatOf = roofMatOf || window.DDBuild.roofMaterials(T, canvasTex))(r.roof) : roofMat;
+    const w = r.x1 - r.x0, d = r.z1 - r.z0, rh = clamp(Math.min(w, d) * 0.3, 1, 2.4) * st.pitch;
     // tanpa tonjolan atap di sisi yang berbatasan dengan ruangan lain (kalau tidak, atap menembus ruangan tetangga)
     const near = (a, b) => Math.abs(a - b) < 0.06, ov = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0) > 0.1;
     const abut = (o, s) => (s === 'w' ? near(o.x1, r.x0) && ov(o.z0, o.z1, r.z0, r.z1) : s === 'e' ? near(o.x0, r.x1) && ov(o.z0, o.z1, r.z0, r.z1) : s === 'n' ? near(o.z1, r.z0) && ov(o.x0, o.x1, r.x0, r.x1) : near(o.z0, r.z1) && ov(o.x0, o.x1, r.x0, r.x1));
@@ -1794,31 +1836,36 @@
     const ex0 = r.x0 - e('w'), ex1 = r.x1 + e('e'), ez0 = r.z0 - e('n'), ez1 = r.z1 + e('s');
     const hw = (ex1 - ex0) / 2, hd = (ez1 - ez0) / 2, cx = (ex0 + ex1) / 2, cz = (ez0 + ez1) / 2;
     let m;
-    if (hs.roof === 'datar') { m = new T.Mesh(new T.BoxGeometry(2 * hw, 0.18, 2 * hd), roofMat); m.position.set(cx, r.h + 0.09, cz); }
-    else if (hs.roof === 'limas') {
+    if (st.shape === 'datar') { m = new T.Mesh(new T.BoxGeometry(2 * hw, 0.18, 2 * hd), rm); m.position.set(cx, r.h + 0.09, cz); }
+    else if (st.shape === 'limas') {
       const geo = new T.ConeGeometry(0.7071, rh, 4); geo.rotateY(Math.PI / 4);
-      m = new T.Mesh(geo, roofMat); m.scale.set(2 * hw, 1, 2 * hd); m.position.set(cx, r.h + rh / 2, cz);
+      m = new T.Mesh(geo, rm); m.scale.set(2 * hw, 1, 2 * hd); m.position.set(cx, r.h + rh / 2, cz);
+    } else if (st.shape === 'kubah') {
+      m = new T.Group();
+      const dome = mesh(new T.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), rm, [cx, r.h + 0.16, cz], m);
+      dome.scale.set(hw * 0.95, Math.min(hw, hd) * 0.75 * st.pitch, hd * 0.95);
+      if (!st.glass) mesh(new T.BoxGeometry(2 * hw, 0.18, 2 * hd), rm, [cx, r.h + 0.09, cz], m);
     } else {
-      return gableRoof(r, e, (s) => rooms.reduce((h, o) => (o !== r && abut(o, s) ? Math.max(h, o.h) : h), -1));
+      return gableRoof(r, e, (s) => rooms.reduce((h, o) => (o !== r && abut(o, s) ? Math.max(h, o.h) : h), -1), rm, st.pitch);
     }
     return m;
   }
   // atap pelana: dua panel miring bertebal + bubungan, dinding segitiga rata dengan tembok, dan tritisan di sisi bebas
-  function gableRoof(r, e, nbH) {
+  function gableRoof(r, e, nbH, rm, pitch) {
     const w = r.x1 - r.x0, d = r.z1 - r.z0, alongX = w >= d, Lw = alongX ? w : d, Sw = alongX ? d : w, T0 = 0.12;
     const vOf = (s) => (e(s) > 0 ? 0.3 : 0);
     const eP = alongX ? e('s') : e('e'), eM = alongX ? e('n') : e('w'), vP = alongX ? vOf('e') : vOf('n'), vM = alongX ? vOf('w') : vOf('s');
-    const rise = clamp((Sw / 2) * Math.tan(0.49), 0.9, 2.8), th = Math.atan(rise / (Sw / 2)), lift = T0 / Math.cos(th);
+    const rise = clamp((Sw / 2) * Math.tan(0.49), 0.9, 2.8) * pitch, th = Math.atan(rise / (Sw / 2)), lift = T0 / Math.cos(th);
     const lenU = Lw + vP + vM, cu = (vP - vM) / 2, top = r.h + lift + rise;
     const root = new T.Group(); root.position.set((r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2); root.rotation.y = alongX ? 0 : Math.PI / 2;
     const inner = new T.Group(); inner.position.x = cu; root.add(inner);
     [[1, eP], [-1, eM]].forEach(([s, ov]) => {
       const piv = new T.Group(); piv.position.set(0, top, 0); piv.rotation.x = s * th; inner.add(piv);
       const Ls = (Sw / 2 + ov) / Math.cos(th);
-      const panel = mesh(new T.BoxGeometry(lenU, T0, Ls), roofMat, [0, -T0 / 2, s * Ls / 2], piv);
-      panel.castShadow = true;
+      const panel = mesh(new T.BoxGeometry(lenU, T0, Ls), rm, [0, -T0 / 2, s * Ls / 2], piv);
+      panel.castShadow = !rm.transparent;
     });
-    mesh(new T.BoxGeometry(lenU + 0.06, 0.1, 0.34), roofMat, [0, top + 0.03, 0], inner);
+    mesh(new T.BoxGeometry(lenU + 0.06, 0.1, 0.34), rm.transparent ? frameMat : rm, [0, top + 0.03, 0], inner);
     [-1, 1].forEach((s) => {
       // ujung yang menempel ke ruangan yang sama tinggi/lebih tinggi sudah tertutup tembok tetangga; segitiga di situ hanya tembus ke dalam ruangan itu
       const endSide = alongX ? (s > 0 ? 'e' : 'w') : (s > 0 ? 'n' : 's');
@@ -1832,15 +1879,16 @@
   function ensureRoomObjs(r) {
     const w = r.x1 - r.x0, d = r.z1 - r.z0, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
     if (!r.main && !r.fl) {
-      const tex = floorTexL.clone(); tex.needsUpdate = true; tex.repeat.set(w / 2, d / 2);
-      r.fm = new T.MeshStandardMaterial({ map: tex, color: r.fc, roughness: 0.85 });
+      const kind = r.floor || 'keramik', base = kind === 'keramik' ? floorTexL : kind === 'karpet' ? null : patTex(kind);
+      const tex = base && base.clone(); if (tex) { tex.needsUpdate = true; tex.repeat.set(w / 2, d / 2); }
+      r.fm = new T.MeshStandardMaterial({ map: tex, color: r.fc, roughness: kind === 'karpet' ? 1 : floorMat.roughness });
       r.fl = new T.Mesh(new T.PlaneGeometry(w, d), r.fm); r.fl.rotation.x = -Math.PI / 2; r.fl.position.set(cx, 0, cz); r.fl.receiveShadow = true; scene.add(r.fl);
-      r.lt = lights.add(new T.PointLight(0xffe2b0, 14, 12)); scene.add(r.lt);
     }
+    if (!r.main && !r.lt) { r.lt = lights.add(new T.PointLight(0xffe2b0, 14, 12)); scene.add(r.lt); }
     if (r.lt) r.lt.position.set(cx, Math.max(2.2, r.h - 0.8), cz);
   }
   function dropRoomObjs(r) {
-    if (r.fl) { scene.remove(r.fl); r.fl.geometry.dispose(); r.fm.map.dispose(); r.fm.dispose(); r.fl = null; }
+    if (r.fl) { scene.remove(r.fl); r.fl.geometry.dispose(); if (r.fm.map) r.fm.map.dispose(); r.fm.dispose(); r.fl = null; }
     if (r.lt) { lights.remove(r.lt); scene.remove(r.lt); r.lt = null; }
     if (r.wm) r.wm.dispose();
   }
@@ -1860,43 +1908,59 @@
       }));
     });
     rooms.forEach((r) => {
-      if (!r.link) return; const P = rooms.find((o) => o.id === r.link.a); if (!P) return;
-      const h = { a: r.link.c - 0.8, b: r.link.c + 0.8, y0: 0, y1: Math.min(2.4, P.h - 0.3, r.h - 0.3) }, Wp = wallInfo(P, r.link.side);
-      add(P, r.link.side, h); add(r, OPP[r.link.side], h);
+      const P = r.link ? rooms.find((o) => o.id === r.link.a) : r.door ? r : null; if (!P) return;
+      const { side, c } = r.link || r.door;
+      const h = { a: c - 0.8, b: c + 0.8, y0: 0, y1: Math.min(2.4, P.h - 0.3, r.h - 0.3) }, Wp = wallInfo(P, side);
+      add(P, side, h);
+      if (P !== r) add(r, OPP[side], h);
+      // pintu keluar ruangan berdiri sendiri: lubangi juga tembok yang kebetulan menempel di sana
+      else rooms.forEach((o) => { const V = wallInfo(o, OPP[side]); if (o !== r && Math.abs(V.v - Wp.v) < 0.06 && h.b > V.lo && h.a < V.hi) add(o, OPP[side], h); });
       // pintu di tiap sambungan antarruangan: bisa dibuka/tutup (status disimpan per ruangan)
       let ld = linkDoors.get(r.id);
       if (!ld) { const g = makeOpening(1.6, 2.4, true); linkG.add(g); ld = { id: 'ld-' + r.id, name: 'Pintu', door: true, link: true, g, wall: true }; g.userData.ent = ld; linkDoors.set(r.id, ld); }
       usedLD.add(r.id);
-      ld.g.position.set(Wp.ax === 'z' ? r.link.c : Wp.v + Wp.nx * 0.03, 1.2, Wp.ax === 'z' ? Wp.v + Wp.nz * 0.03 : r.link.c); ld.g.rotation.y = Wp.rot;
-      doorRect(Wp, r.link.c - 0.55, r.link.c + 0.55, ld);
+      ld.g.visible = true;
+      ld.g.position.set(Wp.ax === 'z' ? c : Wp.v + Wp.nx * 0.03, 1.2, Wp.ax === 'z' ? Wp.v + Wp.nz * 0.03 : c); ld.g.rotation.y = Wp.rot;
+      doorRect(Wp, c - 0.55, c + 0.55, ld);
     });
     for (const [id, ld] of linkDoors) if (!usedLD.has(id)) { linkG.remove(ld.g); ld.g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); linkDoors.delete(id); }
   }
   function rebuildHouse() {
     for (let i = houseG.children.length - 1; i >= 0; i--) { const c = houseG.children[i]; houseG.remove(c); c.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
     calcHoles(); roofs.length = 0;
+    Object.keys(PARTS).forEach((k) => delete PARTS[k]);
     rooms.forEach((r) => {
       ensureRoomObjs(r);
+      const wallsG = new T.Group(), topG = new T.Group(); houseG.add(wallsG, topG); PARTS[r.id] = { walls: wallsG, roof: topG };
       if (r.open) {
         // teras: tanpa dinding, hanya tiang penyangga atap
-        [[r.x0 + 0.2, r.z1 - 0.2], [r.x1 - 0.2, r.z1 - 0.2], [r.x0 + 0.2, r.z0 + 0.2], [r.x1 - 0.2, r.z0 + 0.2]].forEach(([x, z]) => houseG.add(mesh(new T.CylinderGeometry(0.12, 0.12, r.h, 10), frameMat, [x, r.h / 2, z])));
+        [[r.x0 + 0.2, r.z1 - 0.2], [r.x1 - 0.2, r.z1 - 0.2], [r.x0 + 0.2, r.z0 + 0.2], [r.x1 - 0.2, r.z0 + 0.2]].forEach(([x, z]) => wallsG.add(mesh(new T.CylinderGeometry(0.12, 0.12, r.h, 10), frameMat, [x, r.h / 2, z])));
       }
       SIDES.forEach((s) => {
         if (r.open) return;
         const W = wallInfo(r, s), holes = HOLES[r.id + s] || [], len = W.hi - W.lo;
         const B = { p: [], n: [], t: [] };
         wallPieces(W.lo, W.hi, r.h, holes).forEach(([a, b, y0, y1]) => quad(B, W, 1, W.v, a, b, y0, y1, (u, y) => [(u - W.lo) / len, y / r.h]));
-        if (B.p.length) houseG.add(new T.Mesh(geoOf(B), interiorMat(r, s)));
+        if (B.p.length) wallsG.add(new T.Mesh(geoOf(B), interiorMat(r, s)));
         const E = { p: [], n: [], t: [] }, plane = W.v - (W.ax === 'z' ? W.nz : W.nx) * WTH;
         wallPieces(W.lo - WTH, W.hi + WTH, r.h, holes.concat(abutCuts(r, s, W))).forEach(([a, b, y0, y1]) => quad(E, W, -1, plane, a, b, y0, y1, (u, y) => [u / 2.5, y / 2.5]));
-        if (E.p.length) houseG.add(new T.Mesh(geoOf(E), extMat));
+        if (E.p.length) wallsG.add(new T.Mesh(geoOf(E), extMat));
       });
-      if (hs.roof !== 'tanpa') {
-        // plafon berupa lempeng tebal yang menutup sampai tepi luar dinding, supaya tepi panel atap tidak mengintip dari dalam
-        const c = new T.Mesh(new T.BoxGeometry(r.x1 - r.x0 + 2 * WTH, 0.12, r.z1 - r.z0 + 2 * WTH), ceilMat); c.position.set((r.x0 + r.x1) / 2, r.h + 0.04, (r.z0 + r.z1) / 2); houseG.add(c);
-        const rf = roofMesh(r); rf.position.y += 0.1; houseG.add(rf); roofs.push(rf);
+      const st = roofStyle(r), w = r.x1 - r.x0, d = r.z1 - r.z0, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+      if (st.shape !== 'tanpa') {
+        if (st.glass) {
+          // atap kaca: tanpa plafon, hanya rangka, supaya langit dan hujan terlihat dari dalam
+          for (let i = 0, n = Math.ceil(w / 1.5); i <= n; i++) mesh(new T.BoxGeometry(0.08, 0.1, d), frameMat, [r.x0 + (w * i) / n, r.h + 0.05, cz], topG);
+          for (let i = 0, n = Math.ceil(d / 1.5); i <= n; i++) mesh(new T.BoxGeometry(w, 0.1, 0.08), frameMat, [cx, r.h + 0.05, r.z0 + (d * i) / n], topG);
+        } else {
+          // plafon berupa lempeng tebal yang menutup sampai tepi luar dinding, supaya tepi panel atap tidak mengintip dari dalam
+          mesh(new T.BoxGeometry(w + 2 * WTH, 0.12, d + 2 * WTH), ceilMat, [cx, r.h + 0.04, cz], topG);
+        }
+        const rf = roofMesh(r); rf.position.y += 0.1; topG.add(rf); if (!st.glass) roofs.push(rf);
       }
+      if (r.stairs) topG.add(window.DDBuild.deckGroup(T, r));
     });
+    if (builder) builder.applyAnim();
     idleDrawn = false;
   }
 
@@ -1950,10 +2014,11 @@
     const m = e.ext ? Math.max(e.ext.hx, e.ext.hz) + 0.3 : 0.6;
     return Math.abs(x - e.g.position.x) < m && Math.abs(z - e.g.position.z) < m;
   });
+  const yardFrom = { solids: solids.length, discs: discs.length }; // tumbukan milik halaman, untuk mode bangun
   if (window.DDOutdoor) yard = window.DDOutdoor.create(T, { scene, sky: skyDome, mat, canvasTex, bake: Perf.bake, solids, free: yardFree, roofed, extra: [ground, pathM, fenceG, gateG, treesG, roofMat, extMat], FX, FZ, GX });
+  const sky = yard && { presets: yard.presets, get: () => yard.sky(), set: (patch) => { yard.setSky(patch); idleDrawn = false; } };
   const weather = window.DDWeather.create({
-    store, wall, http: (url) => fetch(url), changed: (w) => { if (yard) yard.setWeather(w); idleDrawn = false; },
-    sky: yard && { presets: yard.presets, get: () => yard.sky(), set: (patch) => { yard.setSky(patch); idleDrawn = false; } },
+    store, wall, http: (url) => fetch(url), changed: (w) => { if (yard) yard.setWeather(w); idleDrawn = false; if (s3d.isOpen) s3d.redraw(); }, sky,
   });
 
   /* ---------- pembuatan, penyimpanan, dan pemuatan ruangan ---------- */
@@ -1989,13 +2054,21 @@
   // benda kerja dipindah ke ruang kerja: meja beserta isinya digeser bersama, sisanya ke titik tetap
   const WORK_DESK = ['meja-utama', 'kursi', 'watcher', 'perf', 'observatory', 'replay', 'pc1'];
   const WORK_ABS = { explorer: [1.2, 6.5, 0], security: [7.2, 6.5, 0] };
-  const BACK_HOME = ['state', 'stack'];
+  const BACK_HOME = ['stack'];
   const DEF_FURN = [['kulkas', -13.4, -5.62, 0], ['kompor', -12.2, -5.65, 0], ['bakcuci', -10.9, -5.65, 0], ['mejamakan', -11.5, -2.5, 0], ['kursimakan', -11.5, -1.4, 0], ['kursimakan', -11.5, -3.6, Math.PI],
     ['kasur', -11.6, 1.1, 0, 0x4b5f8a], ['nakas', -13.3, 0.3, 0], ['lemari', -13.72, 5.0, Math.PI / 2],
     ['toilet', -16.2, 1.9, 0], ['cuci', -16.77, 3.0, Math.PI / 2], ['shower', -16.4, 3.9, Math.PI]];
   function houseData() {
-    const extra = rooms.filter((r) => !r.main).map((r) => ({ id: r.id, name: r.name, x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1, h: r.h, link: r.link, open: r.open, wc: r.wc, fc: r.fc }));
-    return { v: 4, hs: { ...hs }, rooms: extra };
+    const extra = rooms.filter((r) => !r.main).map((r) => ({ id: r.id, name: r.name, x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1, h: r.h, link: r.link, open: r.open, wc: r.wc, fc: r.fc, door: r.door, roof: r.roof, floor: r.floor, stairs: r.stairs }));
+    return { v: 4, hs: { ...hs }, rooms: extra, main: { roof: rooms[0].roof, stairs: rooms[0].stairs } };
+  }
+  // data atap/lantai/tangga bisa berasal dari rumah teman: buang nilai yang tidak dikenal
+  function cleanExtras(r) {
+    const B = window.DDBuild;
+    if (r.roof) r.roof = B.normRoof(r.roof); else delete r.roof;
+    if (!B.SIDES.includes(r.stairs)) delete r.stairs;
+    if (r.floor && !B.FLOORS.includes(r.floor)) delete r.floor;
+    if (r.door && !(B.SIDES.includes(r.door.side) && Number.isFinite(r.door.c))) delete r.door;
   }
   function saveHouse() {
     if (visiting) return;
@@ -2006,7 +2079,9 @@
     if (!d || (d.v !== 2 && d.v !== 3 && d.v !== 4)) return;
     if (d.hs) ['roof', 'wall'].forEach((k) => { if (typeof d.hs[k] === 'string') hs[k] = d.hs[k]; }), ['roofC', 'wallC', 'frame'].forEach((k) => { if (typeof d.hs[k] === 'number') hs[k] = d.hs[k]; });
     rooms.filter((r) => !r.main).forEach(dropRoomObjs); rooms.length = 1;
-    (d.rooms || []).slice(0, MAXROOM).forEach((o) => { if ([o.x0, o.x1, o.z0, o.z1, o.h].every(Number.isFinite) && o.x1 > o.x0 && o.z1 > o.z0) mkRoom(o); });
+    (d.rooms || []).slice(0, MAXROOM).forEach((o) => { if ([o.x0, o.x1, o.z0, o.z1, o.h].every(Number.isFinite) && o.x1 > o.x0 && o.z1 > o.z0) cleanExtras(mkRoom({ ...o })); });
+    delete rooms[0].roof; delete rooms[0].stairs;
+    if (d.main) { Object.assign(rooms[0], { roof: d.main.roof, stairs: d.main.stairs }); cleanExtras(rooms[0]); }
     // WC bawaan lama (5 x 6 m) dikecilkan, kecuali ada ruangan lain yang menempel padanya
     const wc = rooms.find((r) => r.id === 'r3' && r.x0 === -19 && r.x1 === -14 && r.z0 === 0 && r.z1 === 6);
     if (wc && !rooms.some((r) => r.link && r.link.a === 'r3')) Object.assign(wc, { x0: -17, z0: 1.5, z1: 4.5 });
@@ -2023,29 +2098,45 @@
     } else if (d.v < 4) saveHouse();
     applyStyle(); rebuildHouse();
   }
-  function placeRoom(w, d, parent, side) {
-    const horiz = side === 'n' || side === 's', span = horiz ? parent.x1 - parent.x0 : parent.z1 - parent.z0, pc = horiz ? (parent.x0 + parent.x1) / 2 : (parent.z0 + parent.z1) / 2;
-    for (let k = 0; k < 24; k++) {
-      const sh = (k % 2 ? 1 : -1) * Math.ceil(k / 2), c = pc + sh;
-      let x0, z0;
-      if (side === 'n') { x0 = c - w / 2; z0 = parent.z0 - d; } else if (side === 's') { x0 = c - w / 2; z0 = parent.z1; }
-      else if (side === 'w') { x0 = parent.x0 - w; z0 = c - d / 2; } else { x0 = parent.x1; z0 = c - d / 2; }
-      const room = { x0, x1: x0 + w, z0, z1: z0 + d };
-      const a = horiz ? Math.max(room.x0, parent.x0) : Math.max(room.z0, parent.z0), b = horiz ? Math.min(room.x1, parent.x1) : Math.min(room.z1, parent.z1);
-      if (b - a < 2.2 || Math.abs(span) < 1) continue;
-      if (Math.max(Math.abs(room.x0), Math.abs(room.x1), Math.abs(room.z0), Math.abs(room.z1)) > LIM) continue;
-      if (rooms.some((o) => room.x0 < o.x1 - 0.01 && room.x1 > o.x0 + 0.01 && room.z0 < o.z1 - 0.01 && room.z1 > o.z0 + 0.01)) continue;
-      if (hitsOutdoor(room)) continue;
-      return { room, c: (a + b) / 2 };
-    }
-    return null;
+  /* ---------- mode bangun: tarik area → cetak biru → Build (build.js) ---------- */
+  function checkRect(rect) {
+    const B = window.DDBuild, err = B.check(rect, rooms);
+    if (err) return err;
+    const hit = (x0, x1, z0, z1) => x1 > rect.x0 && x0 < rect.x1 && z1 > rect.z0 && z0 < rect.z1;
+    if (hitsOutdoor(rect) || solids.slice(yardFrom.solids).some((q) => hit(...q)) || discs.slice(yardFrom.discs).some(([x, z, r]) => hit(x - r, x + r, z - r, z + r))) return 'Terhalang benda di halaman';
+    if (rooms.some((r) => r.stairs && !B.pickStairs(r, [...rooms, rect], B.SIDES.filter((s) => s !== r.stairs)))) return 'Menabrak tangga rooftop';
+    const inner = { x0: rect.x0 + 0.6, x1: rect.x1 - 0.6, z0: rect.z0 + 0.6, z1: rect.z1 - 0.6 };
+    if (inR(rect, p.x, p.z, 0.6) && !inR(inner, p.x, p.z)) return 'Mundur dulu, kamu berdiri di garis dinding';
+    return '';
   }
-  function addRoom(w, d, h, parentId, side) {
-    if (rooms.length - 1 >= MAXROOM) return 'Maksimal ' + MAXROOM + ' ruangan tambahan';
-    const parent = rooms.find((r) => r.id === parentId) || rooms[0], pl = placeRoom(w, d, parent, side);
-    if (!pl) return 'Tidak ada tempat kosong di sisi itu' + (ents.some((e) => e.outdoor) ? ' (mungkin terhalang lapangan bola)' : '');
-    mkRoom({ id: roomId(), name: 'Ruangan ' + (rooms.length), ...pl.room, h, link: { a: parent.id, side, c: pl.c } });
-    rebuildHouse(); saveHouse(); return '';
+  const stairsFor = (r) => window.DDBuild.pickStairs(r, rooms, SIDES.filter((s) => (HOLES[r.id + s] || []).some((h) => h.y0 < 0.1)));
+  function buildRoom(rect, d) {
+    const B = window.DDBuild;
+    if (rooms.length - 1 >= MAXROOM) return { error: 'Maksimal ' + MAXROOM + ' ruangan tambahan' };
+    const error = checkRect(rect); if (error) return { error };
+    const o = { id: roomId(), name: 'Ruangan ' + rooms.length, x0: rect.x0, x1: rect.x1, z0: rect.z0, z1: rect.z1, h: d.h, wc: d.wc, fc: d.fc, floor: d.floor, roof: B.normRoof(d.roof) };
+    const link = B.attach(rect, rooms);
+    if (link) o.link = link;
+    else { const side = B.doorSide(rect, p.x, p.z), W = B.wallInfo(rect, side); o.door = { side, c: (W.lo + W.hi) / 2 }; }
+    if (d.deck) {
+      Object.assign(o.roof, { shape: 'datar', glass: false });
+      o.stairs = B.pickStairs(o, rooms);
+      if (!o.stairs) return { error: 'Tidak ada tempat untuk tangga rooftop di sekeliling area ini' };
+    }
+    mkRoom(o); rebuildHouse(); saveHouse();
+    return { id: o.id };
+  }
+  function roofHere(roof, deck) {
+    if (!p.up && !inRoom(p.x, p.z)) return 'Berdirilah di dalam ruangan yang atapnya mau diganti';
+    const r = (p.up && rooms.find((o) => o.id === p.up)) || roomAt(p.x, p.z), B = window.DDBuild;
+    if (deck) {
+      if (r.open) return 'Teras tidak bisa dijadikan rooftop';
+      const side = r.stairs || stairsFor(r);
+      if (!side) return 'Tidak ada tempat untuk tangga di sekeliling ruangan ini';
+      r.stairs = side; r.roof = B.normRoof({ ...roof, shape: 'datar', glass: false });
+    } else { delete r.stairs; r.roof = B.normRoof(roof); }
+    rebuildHouse(); saveHouse();
+    return '';
   }
   function removeRoom(id) {
     const r = rooms.find((o) => o.id === id); if (!r || r.main) return;
@@ -2145,7 +2236,54 @@
   const boardModels = window.DDBoards.models(T);
   FURN.github = { name: 'Papan GitHub', wallItem: { w: 1.66, h: 1.06 }, use: 'github', build: () => boardModels.github() };
   FURN.kanban = { name: 'Papan Kanban', wallItem: { w: 1.66, h: 1.06 }, use: 'kanban', build: () => boardModels.kanban() };
+  // furnitur hiburan: semuanya membuka panggung 3D (play3d.js)
+  const playCol = (name, hw, hd, use, build) => ({ name, col: { type: 'r', hw, hd }, floorOnly: true, use, build });
+  const lit = (c) => mat(c, { emissive: c, emissiveIntensity: 0.7, roughness: 0.4 });
+  FURN.piano = playCol('Piano', 0.8, 0.3, 'piano', () => {
+    const g = new T.Group(), black = mat(0x14151c, { roughness: 0.25, metalness: 0.2 }), ivory = mat(0xf5f1e6, { roughness: 0.35 });
+    bx(1.5, 1.2, 0.36, black, [0, 0.6, -0.1], g); bx(1.56, 0.05, 0.42, black, [0, 1.22, -0.1], g);
+    bx(1.5, 0.08, 0.26, black, [0, 0.7, 0.18], g); [-0.7, 0.7].forEach((x) => bx(0.07, 0.68, 0.07, black, [x, 0.34, 0.26], g));
+    for (let i = 0; i < 21; i++) bx(0.062, 0.025, 0.18, ivory, [-0.66 + i * 0.066, 0.755, 0.2], g);
+    for (let i = 0; i < 20; i++) if (i % 7 !== 2 && i % 7 !== 6) bx(0.036, 0.025, 0.11, black, [-0.627 + i * 0.066, 0.778, 0.165], g);
+    bx(0.5, 0.3, 0.02, mat(0xfaf6e8), [0, 1.02, 0.09], g);
+    bx(0.8, 0.08, 0.3, mat(0x7a1f2b, { roughness: 0.9 }), [0, 0.46, 0.62], g);
+    [-0.34, 0.34].forEach((x) => [0.52, 0.72].forEach((z) => bx(0.05, 0.42, 0.05, black, [x, 0.21, z], g)));
+    return g;
+  });
+  FURN.arcade = playCol('Mesin arcade', 0.42, 0.4, 'arcade', () => {
+    const g = new T.Group(), body = mat(0x4c1d95, { roughness: 0.5 }), dark = mat(0x17171f);
+    bx(0.8, 0.95, 0.7, body, [0, 0.475, 0], g); bx(0.8, 0.9, 0.4, body, [0, 1.4, -0.15], g); bx(0.84, 0.24, 0.52, dark, [0, 1.95, -0.1], g);
+    bx(0.72, 0.1, 0.02, lit(0xfacc15), [0, 1.95, 0.17], g); bx(0.68, 0.56, 0.02, dark, [0, 1.42, 0.06], g);
+    [[-0.12, 0], [-0.04, 0], [0.04, 0], [0.04, 0.08], [0.04, 0.16], [0.12, 0.16]].forEach(([x, y]) => bx(0.07, 0.07, 0.01, lit(0x22c55e), [x, 1.34 + y, 0.075], g));
+    bx(0.07, 0.07, 0.01, lit(0xef4444), [0.2, 1.3, 0.075], g);
+    bx(0.8, 0.07, 0.34, dark, [0, 0.98, 0.2], g); cy(0.015, 0.015, 0.12, mat(0x9ca3af, { metalness: 0.7 }), [-0.18, 1.07, 0.22], g, 8);
+    mesh(new T.SphereGeometry(0.04, 12, 8), lit(0xef4444), [-0.18, 1.14, 0.22], g);
+    [[0.08, 0x38bdf8], [0.2, 0xfacc15]].forEach(([x, c]) => cy(0.035, 0.035, 0.03, lit(c), [x, 1.03, 0.22], g, 12));
+    [-0.41, 0.41].forEach((x) => bx(0.02, 1.6, 0.06, lit(0xec4899), [x, 0.85, 0.34], g));
+    return g;
+  });
+  FURN.jamfokus = playCol('Jam fokus', 0.3, 0.22, 'jamfokus', () => {
+    const g = new T.Group(), w = mat(0x5b3a24, { roughness: 0.6 }), brass = mat(0xd4af37, { metalness: 0.8, roughness: 0.3 });
+    bx(0.56, 0.16, 0.4, w, [0, 0.08, 0], g); bx(0.4, 1.15, 0.28, w, [0, 0.73, 0], g); bx(0.54, 0.54, 0.36, w, [0, 1.57, 0], g); bx(0.6, 0.07, 0.4, w, [0, 1.88, 0], g);
+    cy(0.21, 0.21, 0.02, mat(0xfaf6e8), [0, 1.57, 0.19], g, 32).rotation.x = Math.PI / 2;
+    mesh(new T.TorusGeometry(0.215, 0.018, 8, 32), brass, [0, 1.57, 0.2], g);
+    bx(0.018, 0.15, 0.01, mat(0x111827), [0, 1.63, 0.21], g); bx(0.11, 0.018, 0.01, mat(0x111827), [0.05, 1.57, 0.21], g);
+    bx(0.24, 0.72, 0.01, mat(0x1a1410), [0, 0.76, 0.145], g); bx(0.012, 0.5, 0.012, brass, [0, 0.84, 0.16], g);
+    cy(0.07, 0.07, 0.02, brass, [0, 0.57, 0.165], g, 20).rotation.x = Math.PI / 2;
+    return g;
+  });
+  FURN.cuaca = playCol('Stasiun cuaca', 0.32, 0.26, 'cuaca', () => {
+    const g = new T.Group(), w = mat(0x6b4a30, { roughness: 0.7 }), brass = mat(0xd4af37, { metalness: 0.8, roughness: 0.3 });
+    bx(0.62, 0.06, 0.46, w, [0, 0.76, 0], g); [-0.26, 0.26].forEach((x) => [-0.18, 0.18].forEach((z) => bx(0.05, 0.74, 0.05, w, [x, 0.37, z], g)));
+    bx(0.5, 0.34, 0.08, w, [-0.04, 0.97, -0.1], g); bx(0.42, 0.26, 0.01, lit(0x0ea5e9), [-0.04, 0.98, -0.055], g);
+    mesh(new T.SphereGeometry(0.06, 16, 10), lit(0xfacc15), [-0.16, 1.02, -0.05], g);
+    [[0.02, 0.95], [0.08, 0.97], [0.12, 0.945]].forEach(([x, y]) => mesh(new T.SphereGeometry(0.05, 12, 8), mat(0xf8fafc), [x, y, -0.05], g));
+    cy(0.012, 0.012, 0.42, brass, [0.24, 1.0, 0.1], g, 8);
+    [-1, 1].forEach((s) => { bx(0.1, 0.012, 0.012, brass, [0.24 + s * 0.05, 1.2, 0.1], g); mesh(new T.SphereGeometry(0.025, 10, 8), brass, [0.24 + s * 0.1, 1.2, 0.1], g); });
+    return g;
+  });
   const FGROUPS = [
+    ['Hiburan', ['piano', 'arcade', 'jamfokus', 'cuaca'], 'dice'],
     ['Dinding', ['kalender', 'jam', 'catatan', 'github', 'kanban'], 'clock'],
     ['Permainan', ['catur', 'bola'], 'dice'],
     ['Ruang tamu & kerja', ['meja', 'kopi', 'kursi', 'kursimakan', 'bangku', 'kursisantai', 'beanbag', 'sofa', 'rak', 'tanaman', 'akuarium', 'karpet'], 'sofa'],
@@ -2408,11 +2546,13 @@
   function snapshot() {
     const pos = {}, add = [], r3 = (v) => Math.round(v * 1000) / 1000;
     ents.forEach((e) => {
+      if (e.ghost) return; // pratinjau yang belum dipesan
       const g = e.g, q = [r3(g.position.x), r3(g.position.z), r3(g.rotation.y), e.wall ? r3(g.position.y) : e.sup];
       if (e.added) add.push({ id: e.id, type: e.type, c: e.c, p: q, f: e.bowl ? r3(e.fill) : undefined });
       else if (Math.abs(q[0] - e.home.x) > 0.002 || Math.abs(q[1] - e.home.z) > 0.002 || Math.abs(q[2] - e.home.rot) > 0.002 || q[3] !== (e.wall ? e.home.y : e.home.sup)) pos[e.id] = q;
     });
-    return { pos, add, v: 13 };
+    if (delivery) add.push(...delivery.records());
+    return { pos, add, v: 15 };
   }
   function saveLayout() {
     if (visiting) return;
@@ -2468,7 +2608,7 @@
   const delBtn = mk('button', '', DDIcon.label('trash', 'Hapus (Del)'), () => delSel());
   const fcat = mk('div', 'eb-cat'), catBtn = mk('button', '', '', () => setCat(!fcat.classList.contains('open')));
   const setCat = (o) => { fcat.classList.toggle('open', o); catBtn.replaceChildren(...DDIcon.label('package', o ? 'Tutup katalog' : 'Katalog furnitur'), DDIcon(o ? 'chevron-down' : 'chevron-up')); if (o) fillIcons(); };
-  FGROUPS.forEach(([title, list, ic]) => { const r = mk('div', 'eb-row eb-grp'); r.append(mk('b', 'eb-gt', DDIcon.label(ic, title))); list.forEach((t) => r.append(iconBtn(t, () => { addFurn(t); setCat(false); }))); fcat.append(r); });
+  FGROUPS.forEach(([title, list, ic]) => { const r = mk('div', 'eb-row eb-grp'); r.append(mk('b', 'eb-gt', DDIcon.label(ic, title))); list.forEach((t) => r.append(iconBtn(t, () => startPlace(t)))); fcat.append(r); });
   setCat(false);
   const phWrap = mk('div', 'eb-cat eb-ph'), phBtn = mk('button', '', '', () => setPh(!phWrap.classList.contains('open')));
   const setPh = (o) => { phWrap.classList.toggle('open', o); phBtn.replaceChildren(...DDIcon.label('image', o ? 'Tutup foto' : 'Foto di dinding'), DDIcon(o ? 'chevron-down' : 'chevron-up')); };
@@ -2477,7 +2617,7 @@
     mk('div', 'eb-top', '').appendChild(mk('b', '', DDIcon.label('wrench', 'Edit ruangan'))).parentNode,
     ebSel,
     fcat, phWrap,
-    (() => { const r = mk('div', 'eb-row'); r.append(catBtn, phBtn, mk('button', '', DDIcon.label('rotate-ccw', 'Putar (Q)'), () => rotSel(-1)), mk('button', '', DDIcon.label('rotate-cw', 'Putar (R)'), () => rotSel(1)), delBtn, mk('button', '', DDIcon.label('undo', 'Reset tata letak'), () => resetLayout()), mk('button', '', DDIcon.label('house', 'Rumah'), () => hbar.classList.toggle('on')), mk('button', 'eb-ok', DDIcon.label('check', 'Selesai (Esc)'), () => stopEdit())); return r; })(),
+    (() => { const r = mk('div', 'eb-row'); r.append(catBtn, phBtn, mk('button', '', DDIcon.label('rotate-ccw', 'Putar (Q)'), () => rotSel(-1)), mk('button', '', DDIcon.label('rotate-cw', 'Putar (R)'), () => rotSel(1)), delBtn, mk('button', '', DDIcon.label('undo', 'Reset tata letak'), () => resetLayout()), mk('button', '', DDIcon.label('house', 'Rumah'), () => { cancelPlace(); hbar.classList.toggle('on'); }), mk('button', 'eb-ok', DDIcon.label('check', 'Selesai (Esc)'), () => stopEdit())); return r; })(),
     mk('div', 'eb-hint', 'Seret objek untuk memindahkan (teks neon, layar lirik & cermin menempel di dinding) · barang di meja ikut saat meja dipindah · seret ruang kosong untuk melihat sekeliling · WASD jalan'));
   document.body.append(bar);
 
@@ -2490,20 +2630,29 @@
     if (!selEnt || selEnt.wall) return; const e = selEnt, g = e.g;
     moveEnt(e, g.position.x, g.position.z, g.rotation.y + d * STEP); saveLayout(); SFX.click();
   }
-  function delSel() { if (!selEnt || !selEnt.added) return; const e = selEnt, hole = e.hole; select(null); removeEnt(e); if (hole) rebuildHouse(); saveLayout(); SFX.close(); idleDrawn = false; }
-  function addFurn(type) {
-    if (FURN[type] && (FURN[type].hole || FURN[type].wallItem)) { startPlace(type); return; }
-    if (ents.filter((e) => e.added).length >= MAXADD) { SFX.bump(); return; }
-    const F = FURN[type], d = 2.6, e = spawn(type, 'a' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), 0, 0, p.yaw, 0, type === 'karpet' || type === 'sofa' || type === 'kasur' || type === 'kursisantai' || type === 'beanbag' || type === 'bangku' || type === 'kursimakan' ? PAL[Math.floor(Math.random() * PAL.length)] : undefined);
-    if (!e || !F) return;
-    if (F.outdoor && !outdoorFit(0, 0, Math.max(e.ext.hx, e.ext.hz), Math.max(e.ext.hx, e.ext.hz))) { removeEnt(e); ebSel.textContent = 'Halaman sudah penuh'; SFX.bump(); return; }
-    // lapangan diputar kelipatan 90° supaya muat di halaman
-    const rot = F.outdoor ? Math.round(p.yaw / (Math.PI / 2)) * (Math.PI / 2) : p.yaw;
-    moveEnt(e, p.x - Math.sin(p.yaw) * d, p.z - Math.cos(p.yaw) * d, rot); select(e); saveLayout(); SFX.open();
-    if (F.outdoor) ebSel.textContent = 'Lapangan bola dipasang di halaman (hanya bisa di luar rumah) — seret untuk memindahkan';
+  function delSel() { if (place) { cancelPlace(); return; } if (!selEnt || !selEnt.added) return; const e = selEnt, hole = e.hole; select(null); removeEnt(e); if (hole) rebuildHouse(); saveLayout(); SFX.close(); idleDrawn = false; }
+  const addedCount = () => ents.filter((e) => e.added).length + (delivery ? delivery.records().length : 0);
+  // barang baru tidak langsung muncul: diambil lagi dari ruangan lalu diantar tukang (delivery.js)
+  function orderEnt(e) {
+    const g = e.g, x = g.position.x, z = g.position.z;
+    const rec = { id: e.id, type: e.type, c: e.c, p: [x, z, g.rotation.y, e.wall ? g.position.y : e.sup] };
+    const size = new T.Box3().setFromObject(g).getSize(new T.Vector3()), name = e.name, hole = e.hole;
+    removeEnt(e); if (hole) rebuildHouse();
+    delivery.order({
+      kind: 'box', label: name, rec, x, z, hw: Math.max(0.15, size.x / 2), hd: Math.max(0.15, size.z / 2), h: Math.max(0.3, Math.min(2.2, size.y)),
+      arrive() {
+        applyLayout({ add: [rec] });
+        const n = ents.find((o) => o.id === rec.id);
+        // penopang dihitung ulang: meja di bawahnya bisa saja sudah dipindah selagi diantar
+        if (n && !n.wall && !n.table && !n.flat) moveEnt(n, rec.p[0], rec.p[1], rec.p[2]);
+        saveLayout(); note(name + ' sudah diantar');
+      },
+    });
+    note('Tukang sedang mengantar ' + name);
   }
   function resetLayout(silent) {
     if (silent !== true && !confirm('Kembalikan semua objek ke posisi awal dan hapus furnitur tambahan?')) return;
+    cancelPlace(); delivery.cancel((o) => o.kind === 'box');
     select(null); ents.filter((e) => e.added).forEach(removeEnt);
     ents.forEach((e) => { setSup(e, e.home.sup); setPose(e, e.home.x, e.home.z, e.home.rot, null); if (e.wall) { e.g.position.y = e.home.y; clampWall(e); } });
     applyLayout(seedLayout(null).d); saveLayout(); idleDrawn = false; SFX.toggle();
@@ -2530,8 +2679,7 @@
   };
   const col = (val, fn) => { const i = document.createElement('input'); i.type = 'color'; i.value = hex(val); i.addEventListener('input', () => fn(parseInt(i.value.slice(1), 16))); return i; };
   const lbl = (t, ...n) => { const l = document.createElement('label'); l.append(t, ...n); return l; };
-  const SIZES = [['6x6', 'Kecil 6×6'], ['8x6', 'Sedang 8×6'], ['10x8', 'Besar 10×8'], ['12x10', 'Luas 12×10']];
-  const nw = { size: '8x6' }, hRoomLbl = mk('span', 'eb-sel', '');
+  const hRoomLbl = mk('span', 'eb-sel', '');
   const seg = (opts, get, set) => {
     const d = mk('div', 'eb-seg'), bs = opts.map(([v, l]) => mk('button', '', l, () => { set(v); d.sync(); }));
     d.sync = () => bs.forEach((b, i) => b.classList.toggle('on', opts[i][0] === get()));
@@ -2540,19 +2688,17 @@
   const wcIn = col(0x3a4466, (c) => { const r = roomAt(p.x, p.z); if (r.main) return; r.wc = c; r.wm.color.setHex(c); idleDrawn = false; saveHouse(); });
   const fcIn = col(0xffffff, (c) => { const r = roomAt(p.x, p.z); if (r.main) return; r.fc = c; r.fm.color.setHex(c); idleDrawn = false; saveHouse(); });
   let hRoom = null;
-  // tambah ruangan di sebelah ruangan tempat kamu berdiri; kalau tidak muat, coba ukuran lebih kecil
-  function addNear(side) {
-    const cur = roomAt(p.x, p.z), order = SIZES.map((s) => s[0]), start = order.indexOf(nw.size);
-    let m = '';
-    for (let i = start; i >= 0; i--) { const [w, d] = order[i].split('x').map(Number); m = addRoom(w, d, Math.max(3, Math.min(6, cur.h || 4)), cur.id, side); if (!m) { hmsg.textContent = 'Ruangan ditambahkan di sebelah ' + cur.name; SFX.open(); return; } if (/Maksimal/.test(m)) break; }
-    hmsg.textContent = m; SFX.bump();
-  }
   function hRefresh() {
     const r = roomAt(p.x, p.z);
     if (hRoom !== r) { hRoom = r; hRoomLbl.textContent = 'Kamu di: ' + r.name + ' (' + (r.x1 - r.x0) + '×' + (r.z1 - r.z0) + ', tinggi ' + r.h + ')'; wcIn.disabled = fcIn.disabled = r.main; if (!r.main) { wcIn.value = hex(r.wc); fcIn.value = hex(r.fc); } }
   }
   const hrow = (...n) => { const r = mk('div', 'eb-row'); r.append(...n); return r; };
-  const hset = (k, v) => { hs[k] = v; applyStyle(); rebuildHouse(); saveHouse(); };
+  // gaya atap seluruh rumah menimpa atap hasil desain per ruangan
+  const hset = (k, v) => {
+    hs[k] = v;
+    if (k === 'roof' || k === 'roofC') rooms.forEach((r) => { delete r.roof; if (k === 'roof' && v !== 'datar') delete r.stairs; });
+    applyStyle(); rebuildHouse(); saveHouse();
+  };
   const hsIn = {
     roof: seg([['pelana', DDIcon.label('house', 'Pelana')], ['limas', DDIcon.label('pyramid', 'Limas')], ['datar', DDIcon.label('minus', 'Datar')], ['tanpa', DDIcon.label('x', 'Tanpa')]], () => hs.roof, (v) => hset('roof', v)), roofC: col(hs.roofC, (c) => hset('roofC', c)),
     wall: sel([['bata', 'Bata'], ['kayu', 'Kayu'], ['beton', 'Beton'], ['polos', 'Polos']], hs.wall, (v) => hset('wall', v)), wallC: col(hs.wallC, (c) => hset('wallC', c)), frame: col(hs.frame, (c) => hset('frame', c)),
@@ -2564,8 +2710,10 @@
   function resetHouse() {
     if (!confirm('Reset rumah ke bawaan? Ruangan tambahan, tinggi, gaya atap/dinding, jendela/pintu dan semua perabot akan dikembalikan.')) return;
     select(null);
+    delivery.cancel();
     Object.assign(hs, DEF_HS);
     rooms.filter((r) => !r.main).forEach(dropRoomObjs); rooms.length = 1;
+    delete rooms[0].roof; delete rooms[0].stairs;
     DEF_ROOMS.forEach((o) => mkRoom({ ...o, link: o.link && { ...o.link } }));
     window.DDRoom.height(5);
     applyStyle(); hSync(); hRoom = null;
@@ -2575,8 +2723,7 @@
   }
   hbar.append(
     mk('div', 'eb-top', '').appendChild(mk('b', '', DDIcon.label('house', 'Atur rumah'))).parentNode, hmsg, hRoomLbl,
-    hrow(mk('b', 'eb-gt', DDIcon.label('plus', 'Tambah ruangan di sebelah ruangan ini')), seg(SIZES, () => nw.size, (v) => { nw.size = v; }),
-      mk('button', '', DDIcon.label('arrow-up', 'Belakang'), () => addNear('n')), mk('button', '', DDIcon.label('arrow-down', 'Depan'), () => addNear('s')), mk('button', '', DDIcon.label('arrow-left', 'Kiri'), () => addNear('w')), mk('button', '', DDIcon.label('arrow-right', 'Kanan'), () => addNear('e'))),
+    hrow(mk('b', 'eb-gt', DDIcon.label('plus', 'Bangun ruangan & atap')), mk('button', 'eb-ok', DDIcon.label('house', 'Mode bangun (X)'), () => startBuild())),
     hrow(lbl('Dinding dalam ', wcIn), lbl('Lantai ', fcIn), mk('button', '', DDIcon.label('trash', 'Hapus ruangan ini'), () => { const r = roomAt(p.x, p.z); if (r.main) { hmsg.textContent = 'Ruang tamu tidak bisa dihapus'; SFX.bump(); } else { removeRoom(r.id); hmsg.textContent = ''; SFX.close(); } })),
     hrow(mk('b', 'eb-gt', DDIcon.label('house', 'Atap')), hsIn.roof, hsIn.roofC),
     hrow(lbl('Dinding luar ', hsIn.wall), hsIn.wallC, lbl('Bingkai ', hsIn.frame)),
@@ -2587,6 +2734,58 @@
   new MutationObserver(() => { if (hbar.classList.contains('on')) { hRoom = null; hSync(); hRefresh(); } }).observe(hbar, { attributes: true, attributeFilter: ['class'] });
   window.DDRoom.house = { async open() { await startEdit(); if (editing) hbar.classList.add('on'); }, close() { hbar.classList.remove('on'); } };
   if (store) store.get(HKEY).then((r) => loadHouse(r[HKEY])).catch(() => {});
+
+  builder = window.DDBuild.create({
+    T, scene, rooms, note, sfx: SFX, check: checkRect, build: buildRoom, roofHere,
+    player: () => ({ x: p.x, z: p.z, fy: p.fy, ey: p.ey, yaw: p.yaw, pitch: p.pitch }),
+    parts: (id) => { const o = PARTS[id], r = rooms.find((q) => q.id === id), d = linkDoors.get(id); return o && r ? { floor: r.fl, walls: o.walls, roof: o.roof, doors: d ? [d.g] : [] } : null; },
+    changed: () => { idleDrawn = false; },
+    hire: (rect, h, start, cancel) => {
+      let id = null;
+      delivery.order({
+        kind: 'build', label: 'bahan bangunan', x: (rect.x0 + rect.x1) / 2, z: (rect.z0 + rect.z1) / 2, hw: (rect.x1 - rect.x0) / 2, hd: (rect.z1 - rect.z0) / 2, h, cancel,
+        arrive() {
+          const res = start();
+          if (!res.error) { id = res.id; return ''; }
+          note(res.error);
+          if (res.error.startsWith('Mundur')) return 'retry';
+          cancel(); return '';
+        },
+        working: () => !!id && builder.building === id,
+      });
+      note('Tukang sedang membawa bahan bangunan');
+    },
+  });
+  // tukang: avatar dengan rompi oranye & helm kuning
+  const COURIER = { top: '#f97316', bottom: '#1e3a8a', hatS: 'bisbol', hatC: '#facc15', hair: 'cepak', shoes: 'boots' };
+  delivery = window.DDDelivery.create({
+    T, scene, sfx: SFX, eye: EYE, gate: { x: GX, z: FZ + 2.5 }, changed: () => { idleDrawn = false; },
+    blocked: (x, z) => blocked(x, z, true),
+    make() {
+      const g = new T.Group(), parts = { head: null, torso: null, arms: [], legs: [], skirt: null };
+      buildAvatar(g, parts, window.DDAvatar.norm(COURIER)); scene.add(g); return { g, parts };
+    },
+    pose: (w, x, z, yaw, moving, bob) => poseAv(w.g, w.parts, x, z, yaw, 0, EYE, false, moving ? 1 : 0, bob, null),
+    // pintu tertutup dibuka tukang saat lewat
+    door: (x, z) => DOORS.forEach((d) => { if (d.e && !d.e.dOpen && Math.hypot(x - (d.x0 + d.x1) / 2, z - (d.z0 + d.z1) / 2) < 1.4) { d.e.dOpen = 1; SFX.open(); } }),
+  });
+  const canBuild = () => mode === 'free' && !flat && !inL && !visiting && !pedit;
+  function startBuild() {
+    if (!canBuild()) return;
+    stopEdit(); endAct(true); builder.start();
+  }
+  // tombol mode bangun didahulukan dari pintasan lain (Enter, X, [ ], dst.)
+  addEventListener('keydown', (e) => {
+    if (e.repeat && e.key === 'Enter') return;
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+    if (builder.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!builder.active || !(locked || TOUCH)) return;
+    e.stopImmediatePropagation();
+    if (e.button === 2) builder.cancel(); else if (e.button === 0) builder.click();
+  }, true);
+  addEventListener('wheel', (e) => { if (builder.active && !e.target.closest('.editbar')) builder.wheel(e.deltaY); }, { passive: true });
 
   /* ---------- kunjungi rumah teman: rumah sendiri diganti sementara dengan rumah tuan rumah ---------- */
   let ownHome = null;
@@ -2603,6 +2802,7 @@
     if (editing) stopEdit();
     if (pcat) stopPlayerEdit();
     if (!visiting) {
+      delivery.flush();
       clearTimeout(saveT);
       ownHome = { layout: snapshot(), house: houseData() };
       if (store) Promise.resolve(store.set({ [LKEY]: ownHome.layout, [HKEY]: ownHome.house })).catch(() => {});
@@ -2645,6 +2845,10 @@
     catatan: { label: 'Baca / tulis catatan' },
     kanban: { label: 'Buka papan kanban' },
     github: { label: 'Buka papan GitHub' },
+    piano: { label: 'Main piano' },
+    arcade: { label: 'Main arcade' },
+    jamfokus: { label: 'Atur Mode Fokus' },
+    cuaca: { label: 'Buka stasiun cuaca' },
   };
   const PKEY = 'pneeds', needs = {};
   Object.keys(NEEDS).forEach((k) => { needs[k] = 0.7 + Math.random() * 0.2; });
@@ -2700,7 +2904,19 @@
   }
   const gateMenu = () => { keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); if (window.DDMulti && DDMulti.openGate) DDMulti.openGate(); else SFX.bump(); };
   const useYard = (e) => { if (yard.use(e)) { SFX.click(); bowlHover = null; idleDrawn = false; } };
-  const activate = (e) => (e.board ? openBoard() : e.yard ? useYard(e) : e.gate ? gateMenu() : e.door ? toggleDoor(e) : e.use === 'tv' ? openTv(e) : e.use === 'catur' ? openChess(e) : e.use === 'perpus' ? openLibrary(e) : ['kalender', 'catatan', 'kanban', 'github'].includes(e.use) ? openWall(e) : e.use ? doUse(e) : fillBowl(e));
+  const activate = (e) => (e.board ? openBoard() : e.yard ? useYard(e) : e.gate ? gateMenu() : e.door ? toggleDoor(e) : e.use === 'tv' ? openTv(e) : e.use === 'catur' ? openChess(e) : e.use === 'perpus' ? openLibrary(e) : ['kalender', 'catatan', 'kanban', 'github'].includes(e.use) ? openWall(e) : PLAY[e.use] ? openPlay(e) : e.use ? doUse(e) : fillBowl(e));
+  // piano, arcade, jam fokus, stasiun cuaca: [lebar panggung, tinggi pusat, isi]
+  const muted = () => SFX.muted;
+  const PLAY = {
+    piano: [1.7, 1.45, () => window.DDPlay.piano(s3d, { muted })],
+    arcade: [1.6, 1.45, () => window.DDPlay.arcade(s3d, { muted, store })],
+    jamfokus: [1.7, 1.5, () => window.DDPlay.fokus(s3d, { focus })],
+    cuaca: [1.7, 1.45, () => window.DDPlay.cuaca(s3d, { weather, sky, looks: window.DDWeather.LOOKS })],
+  };
+  function openPlay(e) {
+    const [width, y, page] = PLAY[e.use], yaw = e.g.rotation.y, d = FURN[e.type].col.hd + 0.25, at = e.g.position;
+    if (openScreen({ ...page(), pos: [at.x + Math.sin(yaw) * d, y, at.z + Math.cos(yaw) * d], yaw, width })) SFX.open();
+  }
   function openBoard() {
     if (mode !== 'free') return;
     mode = 'busy'; zoom = false; keys.clear(); p.vx = p.vz = 0; setHover(null); hint.style.opacity = 0; SFX.open();
@@ -2891,12 +3107,13 @@
   // desktop 854x480: sama dengan resolusi stream, dan jauh lebih ringan daripada 720p
   const TVKEY = 'tvlist', TVW = DESKTOP ? 854 : 640, TVH = DESKTOP ? 480 : 360, TVHOME = 'https://www.youtube.com/';
   const TVQUALITY = '(()=>{const p=document.getElementById("movie_player");if(p&&p.setPlaybackQualityRange&&p.getPlaybackQuality()!=="large")p.setPlaybackQualityRange("large","large")})()';
-  const tv = { ent: null, on: false, src: '', vol: 70, list: [], sentVol: -1, volT: 0, key: '' };
+  const tv = { ent: null, on: false, src: '', vol: 70, list: [], sentVol: -1, volT: 0, key: '', heard: 0 }; // heard: volume menurut jarak
   const tvHooks = { set() {} }, screenHooks = { send() {} };
   window.DDRoom.tv = {
     hooks: tvHooks, apply: (s) => tvApply(s), resync: () => { tvPub = ''; tvSt = null; tvPubT = 0; return tv.on; },
     // dipakai tvshare.js: id webview yang boleh distream (0 = jangan), suara host, dan video kiriman host
-    source: () => { try { return inH && !visiting && tvReady && (tv.on || tvWebMode()) && tvIsVid(tvWebUrl()) ? tvWeb.getWebContentsId() : 0; } catch (e) { return 0; } },
+    // tidak boleh mensyaratkan rumah multiplayer: kamera HP juga merekam TV saat main sendiri
+    source: () => { try { return !tvStream && tvReady && (tv.on || tvWebMode()) && tvIsVid(tvWebUrl()) ? tvWeb.getWebContentsId() : 0; } catch (e) { return 0; } },
     shareAudio: (fn) => tvShareAudio(fn), remote: (el) => tvSetRemote(el),
     why: () => `rumah=${inH} tamu=${visiting} webview=${tvReady} nyala=${tv.on} panel=${tvWebMode()} video=${tvIsVid(tvWebUrl())}`,
   };
@@ -2997,7 +3214,7 @@
     if (!fn) tv.sentVol = -1;
     tvWebVol(tvWebMode() ? tv.vol : tvLast);
   }
-  // tamu: tempel video stream sebagai tekstur layar TV
+  // tempel video sebagai tekstur layar TV: stream host (tamu) atau tangkapan untuk kamera HP
   function tvScreen(sc) {
     if (tvTexSc && tvTexSc !== sc) {
       tvTexSc.material.map = tvTexSc.userData.tvMap; tvTexSc.material.needsUpdate = true; tvTexSc = null; idleDrawn = false;
@@ -3013,6 +3230,7 @@
     tvScreen(null);
     if (tvTex) tvTex.dispose();
     tvVid = el; tvTex = null;
+    if (tvOpen()) s3d.redraw();
     if (!el) return;
     tvTex = new T.VideoTexture(el); tvTex.colorSpace = T.SRGBColorSpace;
     el.onresize = () => { if (tvTex) { tvTex.dispose(); tvTexAt = 0; } }; // resolusi WebRTC bisa berubah; tekstur harus dialokasi ulang
@@ -3158,6 +3376,8 @@
   function tvDrawWeb(ui) {
     const bar = (id, x, y, w, h, d, z, color) => ui.add(id, { pos: [x, y, z], sig: 'bar', make: (k) => k.slab(w, h, d, color, { r: 8, metalness: 0.4, roughness: 0.4 }) });
     bar('tv-back-panel', 0, 60, 960, 540, 14, -20, '#050507');
+    // saat direkam kamera HP, browser HTML tidak ikut: video tangkapannya ditaruh tepat di belakangnya
+    if (tvTex && !tvStream) ui.add('tv-video', { pos: [0, 60, -12], sig: tvTex.uuid, make: (k) => k.group(new T.Mesh(new T.PlaneGeometry(960, 540), new T.MeshBasicMaterial({ map: tvTex, toneMapped: false }))) });
     bar('tv-top', 0, 340, 1000, 20, 36, -8, '#23252e');
     bar('tv-bottom', 0, -220, 1000, 20, 36, -8, '#23252e');
     bar('tv-left', -490, 60, 20, 580, 36, -8, '#23252e');
@@ -3321,12 +3541,14 @@
   function tvTick(dt) {
     tvSync(dt);
     const surf = tvSurf();
-    if (tvWebMode()) { if (ocClip) surf.style.clipPath = ocClip = ''; ocSig = ''; return; }
+    // kamera HP: gambar tangkapan TV harus ada di layar 3D karena video HTML tidak ikut terekam
+    if (!tvStream) tvScreen(tvVid && !flat && (tv.on || tvWebMode()) && tv.ent ? tv.ent.g.getObjectByName('tvscreen') : null);
+    if (tvWebMode()) { tv.heard = SFX.muted ? 0 : tv.vol; if (ocClip) surf.style.clipPath = ocClip = ''; ocSig = ''; return; }
     // status TV bisa datang sebelum furnitur rumah dimuat, atau rumah dibangun ulang
     if (tv.on && !ents.includes(tv.ent)) tv.ent = tvEnt();
     const ent = tv.ent, sc = tv.on && ent ? ent.g.getObjectByName('tvscreen') : null;
     // video HTML selalu di atas kanvas, jadi disembunyikan selama ada layar 3D terbuka
-    let show = !!sc && !flat && !inL && !s3d.isOpen && !document.body.classList.contains('settings');
+    let show = !!sc && !flat && !inL && !s3d.isOpen;
     let dist = 0, near = false;
     if (sc && !inL) {
       sc.updateMatrixWorld(true);
@@ -3336,6 +3558,7 @@
     }
     // suara hanya bergantung jarak dan ruangan, bukan arah pandang
     const want = near && !SFX.muted ? Math.round(clamp(1 - (dist - 1.5) / 10, 0, 1) * tv.vol / 5) * 5 : 0;
+    tv.heard = want;
     if (tvVid) tvVid.volume = tvStream && tv.on ? want / 100 : 0;
     if (tvStream) {
       tvScreen(flat ? null : sc); surf.style.opacity = '0';
@@ -3452,7 +3675,7 @@
   window.DDRoom.catEdit = { start: startCatEdit };
   const photo = window.DDPhoto.create({
     canvas,
-    canEnter: () => mode === 'free' && !flat && !editing && !pedit && !gameOpen() && !mpOpen() && !catNaming() && !tvOpen() && !document.body.classList.contains('settings'),
+    canEnter: () => mode === 'free' && !flat && !editing && !pedit && !gameOpen() && !mpOpen() && !catNaming() && !tvOpen(),
     enter() {
       if (pact) endAct(true);
       mode = 'busy'; zoom = false; keys.clear(); p.vx = p.vz = 0; setHover(null);
@@ -3470,10 +3693,10 @@
     shoot(filter) {
       // render sekali dengan resolusi tinggi; salin di task yang sama sebelum buffer WebGL dibuang
       renderer.setPixelRatio(Math.min(3840 / innerWidth, Math.max(2, devicePixelRatio || 1))); renderer.setSize(innerWidth, innerHeight, false);
-      renderer.render(scene, camera);
+      post.render(scene, camera);
       const out = document.createElement('canvas'), g = out.getContext('2d'); out.width = canvas.width; out.height = canvas.height;
       g.filter = filter; g.drawImage(canvas, 0, 0);
-      resize(); renderer.render(scene, camera); SFX.click();
+      resize(); post.render(scene, camera); SFX.click();
       return out;
     },
   });
@@ -3517,33 +3740,67 @@
     e.stopImmediatePropagation(); e.preventDefault(); stopPlayerEdit();
   }, true);
 
-  /* pasang jendela/pintu/benda dinding: ikuti mouse di dinding, klik untuk memasang */
+  /* pilih lokasi barang dulu (lantai atau dinding), baru tukang mengantarnya */
+  const SOFT = ['karpet', 'sofa', 'kasur', 'kursisantai', 'beanbag', 'bangku', 'kursimakan'];
   function startPlace(type) {
     cancelPlace();
-    if (!editing || ents.filter((e) => e.added).length >= MAXADD) { SFX.bump(); return; }
-    const e = spawn(type, 'a' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), 0, 0, 0, 0); if (!e) return;
-    e.g.visible = false; place = { e, ok: false }; select(null); hbar.classList.remove('on'); setCat(false);
-    ebSel.textContent = 'Gerakkan mouse ke dinding lalu klik untuk memasang · klik kanan / Esc batal'; canvas.classList.add('hot'); SFX.click();
+    const F = FURN[type];
+    if (!editing || !F || addedCount() >= MAXADD) { SFX.bump(); return; }
+    const floor = !F.hole && !F.wallItem;
+    const e = spawn(type, 'a' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), 0, 0, 0, 0, SOFT.includes(type) ? PAL[Math.floor(Math.random() * PAL.length)] : undefined); if (!e) return;
+    if (F.outdoor && !outdoorFit(0, 0, Math.max(e.ext.hx, e.ext.hz), Math.max(e.ext.hx, e.ext.hz))) { removeEnt(e); ebSel.textContent = 'Halaman sudah penuh'; SFX.bump(); return; }
+    e.ghost = true; place = { e, floor, down: null }; select(null); hbar.classList.remove('on'); setCat(false);
+    if (floor) {
+      // pratinjau tidak boleh menabrak pemain atau menyeret barang di atas meja
+      if (e.col) { const l = e.col.type === 'r' ? solids : discs, i = l.indexOf(e.col.arr); if (i >= 0) l.splice(i, 1); }
+      e.carried = [];
+      // lapangan diputar kelipatan 90° supaya muat di halaman
+      const rot = F.outdoor ? Math.round(p.yaw / (Math.PI / 2)) * (Math.PI / 2) : p.yaw;
+      moveEnt(e, p.x - Math.sin(p.yaw) * 2.6, p.z - Math.cos(p.yaw) * 2.6, rot); select(e);
+    } else e.g.visible = false;
+    ebSel.textContent = floor ? F.name + ': arahkan mouse lalu klik lokasinya · R/Q putar · seret untuk menoleh · klik kanan / Esc batal' : 'Gerakkan mouse ke dinding lalu klik untuk memasang · klik kanan / Esc batal';
+    canvas.classList.add('hot'); SFX.click();
   }
   function cancelPlace() {
     if (!place) return;
-    removeEnt(place.e); place = null; canvas.classList.remove('hot'); ebSel.textContent = 'Klik objek untuk memilih';
+    const e = place.e; place = null; select(null); removeEnt(e); canvas.classList.remove('hot');
   }
+  // barang kecil boleh ditaruh di atas meja, selebihnya ke lantai
+  function floorPt(cx, cy, self) {
+    if (!self.floorOnly && !self.outdoor) {
+      ndc.set((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+      const h = ray.intersectObjects(ents.filter((o) => o.table && o !== self).map((o) => o.g), true)[0];
+      if (h) return h.point;
+    }
+    return planePt(cx, cy, 0);
+  }
+  function aimPlace(cx, cy) {
+    const e = place.e;
+    if (place.floor) {
+      const pt = floorPt(cx, cy, e); if (pt) moveEnt(e, pt.x, pt.z, e.g.rotation.y);
+      return !!pt;
+    }
+    const w = wallPt(cx, cy); e.g.visible = !!w; if (w) moveWall(e, w);
+    return !!w;
+  }
+  const dragged = (e) => place.down && Math.hypot(e.clientX - place.down.x, e.clientY - place.down.y) > 5;
   canvas.addEventListener('pointermove', (e) => {
     if (!editing || !place) return;
-    e.stopImmediatePropagation();
-    const w = wallPt(e.clientX, e.clientY); place.ok = !!w; place.e.g.visible = !!w;
-    if (w) moveWall(place.e, w);
+    if (e.buttons) { if (dragged(e)) place.down.moved = true; return; } // sedang menoleh
+    e.stopImmediatePropagation(); aimPlace(e.clientX, e.clientY);
   }, true);
   canvas.addEventListener('pointerdown', (e) => {
     if (!editing || !place) return;
-    e.stopImmediatePropagation(); e.preventDefault();
-    if (e.button === 2) { cancelPlace(); return; }
-    if (e.button !== 0) return;
-    const w = wallPt(e.clientX, e.clientY); if (!w) { SFX.bump(); return; }
-    moveWall(place.e, w); const ent = place.e; place = null; canvas.classList.remove('hot');
-    rebuildHouse(); select(ent); saveLayout(); SFX.open();
-    if (ent.type === 'catatan') wall.openNote(ent);
+    if (e.button === 2) { e.stopImmediatePropagation(); e.preventDefault(); cancelPlace(); ebSel.textContent = 'Klik objek untuk memilih'; return; }
+    if (e.button === 0) place.down = { x: e.clientX, y: e.clientY, moved: false };
+  }, true);
+  canvas.addEventListener('pointerup', (e) => {
+    if (!editing || !place || !place.down || e.button !== 0) return;
+    const skip = place.down.moved || dragged(e); place.down = null; if (skip) return;
+    if (!aimPlace(e.clientX, e.clientY)) { SFX.bump(); return; }
+    const ent = place.e; place = null; canvas.classList.remove('hot'); select(null);
+    orderEnt(ent); saveLayout(); SFX.open();
+    ebSel.textContent = ent.name + ' dipesan, tunggu tukang datang';
   }, true);
   addEventListener('keydown', (e) => {
     if (!editing || !place || e.key !== 'Escape') return;
@@ -3564,7 +3821,7 @@
     const t = (y - o.y) / d.y; return t > 0 && t < 60 ? { x: o.x + d.x * t, z: o.z + d.z * t } : null;
   }
   canvas.addEventListener('pointerdown', (e) => {
-    if (!editing || e.button !== 0 || PH.placing) return;
+    if (!editing || e.button !== 0 || PH.placing || place) return;
     const hit = pickEnt(e.clientX, e.clientY);
     if (!hit) { select(null); return; }
     e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId);
@@ -3624,7 +3881,27 @@
       if (!d.add.some((a) => a.type === 'mesinkopi')) d.add.push({ id: 'w0mesinkopi', type: 'mesinkopi', p: k ? [k.x1 - 1.5, k.z0 + 0.32, 0, 0] : [-1.2, 5.65, Math.PI, 0] });
       if (!d.add.some((a) => a.type === 'akuarium')) d.add.push({ id: 'w0akuarium', type: 'akuarium', p: [1.7, 5.66, Math.PI, 0] });
     }
-    d.v = 13;
+    if (!(d.v >= 14)) {
+      // versi 14: Interaction Recorder pindah ke ruang kerja (tetap di ruang utama bila ruang kerja sudah dihapus)
+      const w = rooms.find((r) => r.id === 'r4');
+      d.pos = { ...d.pos, recorder: w ? [w.x1 - 0.95, Math.min(w.z1 - 0.8, w.z0 + 3.8), -Math.PI / 2, 0] : [-5.6, -1.4, 0.6, 0] };
+    }
+    if (!(d.v >= 15)) {
+      // versi 15: sisa alat dev di ruang tamu pindah ke ruang kerja (posisi bawaan), papan GitHub ikut
+      const w = rooms.find((r) => r.id === 'r4');
+      const OLD = { diff: [3.4, -1.8, 0, 0], state: [7.3, -3.2, -Math.PI / 2, 0], dom: [5.6, 1.1, 0, 0], errors: [5.6, 3.0, 0, 0], chaos: [-5.4, 2.0, 0, 0], nav: [5.0, -5.96, 0, 3.1] };
+      d.pos = { ...d.pos };
+      Object.entries(OLD).forEach(([id, q]) => { if (w) delete d.pos[id]; else d.pos[id] = q; });
+      const gh = d.add.find((a) => a.id === 'w0github');
+      if (w && gh) gh.p = [w.x0 + 2.7, w.z0 + 0.03, 0, 2.2];
+    }
+    if (!(d.v >= 16)) {
+      // versi 16: furnitur hiburan di ruang tamu
+      [['piano', 7.65, -2.7, -Math.PI / 2], ['arcade', 4.6, -5.55, 0], ['jamfokus', -7.75, 1.8, Math.PI / 2], ['cuaca', 7.65, 4.6, -Math.PI / 2]].forEach(([type, x, z, rot]) => {
+        if (!d.add.some((a) => a.type === type)) d.add.push({ id: 'w0' + type, type, p: [x, z, rot, 0] });
+      });
+    }
+    d.v = 16;
     return d;
   }
   function upgradeV10(d) {
@@ -3649,7 +3926,7 @@
     d.v = 10;
   }
   function seedLayout(d) {
-    if (d && d.v >= 13) return { d, fresh: false };
+    if (d && d.v >= 16) return { d, fresh: false };
     return { d: upgradeLayout(seedBase(d)), fresh: true };
   }
   function seedBase(d) {
@@ -3710,7 +3987,12 @@
     panel.classList.add('show');
     requestAnimationFrame(() => requestAnimationFrame(() => panel.classList.add('in')));
   }
-  const DEVLOCK = new Set(['spotify', 'settings']);
+  const DEVLOCK = new Set(['spotify']);
+  // isi pengaturan dipasang ke tab Pengaturan di HP (multi.js)
+  window.DDRoom.settings = {
+    get available() { return !flat; },
+    open(el) { if (flat) return; el.append(appHeader); gfx.settings($('gfx')); wall.settings($('gset')); boards.settings($('ghset')); },
+  };
   let noteEl = null, noteT = 0;
   function note(msg) {
     if (!noteEl) { noteEl = document.createElement('div'); noteEl.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:60;padding:8px 16px;border-radius:99px;background:rgba(15,17,23,.92);border:1px solid #3a4258;color:#e6e8ee;font:600 13px system-ui;pointer-events:none;transition:opacity .25s;opacity:0'; document.body.append(noteEl); }
@@ -3735,19 +4017,18 @@
     await turnTo(it, 650);
     if (flat) return;
     cur = it.id; mode = 'open';
-    if (it.id === 'settings') { document.body.classList.add('settings'); wall.settings($('gset')); boards.settings($('ghset')); return; }
     showPanel(it.id, true);
     if (it.id === 'pc1' && inH && !visiting && pcSnap) { clearInterval(pcLive); pcSnap(); pcLive = setInterval(pcSnap, 1500); }
   }
   async function closeItem() {
     if (flat || mode !== 'open') return;
     mode = 'busy'; SFX.close(); clearInterval(pcLive); pcLive = 0;
-    if (cur === 'settings') document.body.classList.remove('settings');
-    else { if (cur === 'pc1' && pcSnap) await pcSnap(); panel.classList.remove('in'); App.cleanup.forEach((f) => f()); App.cleanup = []; await sleep(250); if (flat) return; panel.classList.remove('show'); setCustom(null); }
+    if (cur === 'pc1' && pcSnap) await pcSnap();
+    panel.classList.remove('in'); App.cleanup.forEach((f) => f()); App.cleanup = []; await sleep(250); if (flat) return; panel.classList.remove('show'); setCustom(null);
     mode = 'free'; cur = null; hint.style.opacity = 1;
   }
   addEventListener('hashchange', async () => {
-    if (flat || mode !== 'open' || cur === 'settings') return;
+    if (flat || mode !== 'open') return;
     const it = items.find((i) => i.id === location.hash.slice(1));
     if (!it || it.id === cur || (visiting && !DEVLOCK.has(it.id))) return;
     mode = 'busy'; panel.classList.remove('in', 'show');
@@ -3756,7 +4037,6 @@
     cur = it.id; showPanel(it.id, false); mode = 'open';
   });
   $('closeP').addEventListener('click', closeItem);
-  $('closeS').addEventListener('click', closeItem);
   $('mode3d').addEventListener('click', () => { SFX.toggle(); setFlat(!flat); if (store) store.set({ [KEY]: !flat }); });
 
   function resize() {
@@ -3764,8 +4044,63 @@
   }
   addEventListener('resize', resize);
 
+  /* ---------- grafis ---------- */
+  const MIRROR_SIZE = { low: [256, 384], med: [512, 768], high: [1024, 1536] };
+  const fpsEl = document.createElement('div'); fpsEl.id = 'fpsmeter'; document.body.appendChild(fpsEl);
+  let envTex = null, fpsN = 0, fpsAt = performance.now();
+  // "studio" mini sebagai sumber pantulan (IBL): langit-langit hangat, jendela sejuk, dinding redup
+  function makeEnv() {
+    const env = new T.Scene(), pm = new T.PMREMGenerator(renderer);
+    const plane = (w, h, color, k, pos, rx, ry) => {
+      const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color, side: T.DoubleSide }));
+      m.material.color.multiplyScalar(k); m.position.set(...pos); m.rotation.set(rx, ry, 0); env.add(m);
+    };
+    env.add(new T.Mesh(new T.BoxGeometry(12, 8, 12), new T.MeshBasicMaterial({ color: 0x1b1e2b, side: T.BackSide })));
+    plane(5, 5, 0xffd9ac, 2.4, [0, 3.9, 0], Math.PI / 2, 0);
+    plane(6, 3, 0x8fb4ff, 1.4, [-5.9, 0.8, 0], 0, Math.PI / 2);
+    plane(6, 2, 0xb794ff, 0.7, [5.9, 0.2, 0], 0, -Math.PI / 2);
+    plane(11, 11, 0x5a4334, 0.6, [0, -3.9, 0], -Math.PI / 2, 0);
+    const tex = pm.fromScene(env, 0.04).texture;
+    pm.dispose();
+    env.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    return tex;
+  }
+  function applyGfx() {
+    const c = gfx.cfg;
+    const max = Math.min(devicePixelRatio, 1.5) * c.res;
+    scaler = Perf.createResScaler({ min: Math.min(0.75, max), max }); pr = max;
+    post.configure(c);
+    // dengan cahaya lingkungan, hemisfer dikurangi dan matahari dikuatkan agar bentuk benda lebih tegas
+    if (c.env && !envTex) envTex = makeEnv();
+    scene.environment = c.env ? envTex : null;
+    hemi.intensity = c.env ? 0.65 : 1.05;
+    sun.intensity = c.env ? 1.7 : 1.1; sun.color.setHex(c.env ? 0xfff0dc : 0xffffff);
+    floorMat.roughness = c.env ? 0.55 : 0.85;
+    rooms.forEach((r) => { if (r.fm) r.fm.roughness = floorMat.roughness; });
+    sun.castShadow = c.shadow > 0;
+    if (c.shadow && sun.shadow.mapSize.x !== c.shadow) {
+      sun.shadow.mapSize.set(c.shadow, c.shadow);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    }
+    lights.setSize(c.lights);
+    mirrorRT.setSize(...MIRROR_SIZE[c.mirror]);
+    scene.traverse((o) => {
+      const map = o.material && o.material.map;
+      if (map && map.isCanvasTexture && map.anisotropy !== c.aniso) { map.anisotropy = c.aniso; map.needsUpdate = true; }
+    });
+    fpsEl.style.display = gfx.showFps ? 'block' : 'none';
+    renderer.shadowMap.needsUpdate = true;
+    resize();
+  }
+  function countFps(now) {
+    fpsN++;
+    if (now - fpsAt < 500) return;
+    if (gfx.showFps) fpsEl.textContent = Math.round((fpsN * 1000) / (now - fpsAt)) + ' FPS · ' + pr.toFixed(2) + 'x';
+    fpsN = 0; fpsAt = now;
+  }
+
   /* ---------- loop ---------- */
-  let last = performance.now(), lastBump = 0, frame = 0, lastHit = null, wasFree = false, lockTries = 0, lockAt = 0, shadowSig = '', shadowDirty = false, warmed = false;
+  let last = performance.now(), lastBump = 0, frame = 0, lastHit = null, wasFree = false, lockTries = 0, lockAt = 0, shadowSig = '', shadowDirty = false, warmed = false, boot = $('boot');
   // shadow map hanya dihitung ulang bila pencetak bayangan bergerak (cek ulang berkala untuk sisanya)
   function scheduleShadow() {
     const doors = [...ents.filter((e) => e.door), ...linkDoors.values()].map((e) => (e.dAmt || 0).toFixed(2)).join();
@@ -3779,7 +4114,7 @@
     const V = window.DDVcam, atDesk = mode === 'open';
     if (myEmo && now > myEmoT) myEmo = null;
     // di depan komputer: duduk di kursi meja; selain itu kamera "selfie" mengikuti pemain, di dalam maupun luar rumah
-    if (atDesk) { poseAv(body, parts, chair.position.x, chair.position.z, chair.rotation.y, 0, 1.45, true, 0, 0, myEmo); body.position.y = chair.position.y; holdBook(body, parts, null); }
+    if (atDesk) { poseAv(body, parts, chair.position.x, chair.position.z, chair.rotation.y, 0, 1.45, true, 0, 0, myEmo); body.position.y = chair.position.y; holdItems(body, parts, null, myPhone(), 1.45); }
     else poseBody();
     const lv = V.level;
     window.DDAvatar.talk(parts, lv > 0.08 ? { on: true, open: lv * (0.55 + 0.45 * Math.abs(Math.sin(now / 75))), wide: 0.35, round: 0.1 } : null);
@@ -3807,6 +4142,56 @@
     skyDome.visible = skyWas; ground.visible = groundWas; skyDome.position.copy(skyPos);
     V.publish(vOut);
   }
+  // suara TV untuk rekaman: stream host (tamu) atau tangkapan webview (desktop)
+  const tvAudio = () => {
+    const stream = tvStream ? tvVid && tvVid.srcObject : window.DDTvShare && window.DDTvShare.audio();
+    return stream ? { stream, gain: tv.heard / 100 } : null;
+  };
+  // kamera HP (phonecam.js): dirender di pojok kanvas lalu disalin, sebelum render utama menimpanya
+  const phoneCam = window.DDPhoneCam.create({ note: (text) => note(text), canSwitch: () => mode === 'free' && !editing && !pedit && !books.held, tvAudio, playAudio: () => window.DDPlay.audio() });
+  window.DDPhone = phoneCam;
+  const phoneView = new T.PerspectiveCamera(60, 9 / 16, 0.05, 200);
+  let phoneWasLive = false;
+  function shootPhone(reading) {
+    const atDesk = mode === 'open';
+    if (myEmo && performance.now() > myEmoT) myEmo = null;
+    if (atDesk) { poseAv(body, parts, chair.position.x, chair.position.z, chair.rotation.y, 0, 1.45, true, 0, 0, myEmo); body.position.y = chair.position.y; holdItems(body, parts, null, myPhone(), 1.45); }
+    else poseBody();
+    if (cat.carried() && !myEmo) cradle(parts);
+    const lv = phoneCam.level();
+    window.DDAvatar.talk(parts, lv > 0.08 ? { on: true, open: lv * (0.55 + 0.45 * Math.abs(Math.sin(performance.now() / 75))), wide: 0.35, round: 0.1 } : null);
+    const who = atDesk ? { x: chair.position.x, z: chair.position.z, y: chair.position.y, eye: 1.45, yaw: chair.rotation.y, pitch: 0 }
+      : { x: p.x, z: p.z, y: p.fy, eye: p.ey, yaw: p.yaw, pitch: p.pitch };
+    const shot = window.DDPhoneCam.cameraPose(phoneCam.front, who, inRoom(who.x, who.z) ? roomAt(who.x, who.z) : null);
+    phoneView.fov = shot.fov; phoneView.updateProjectionMatrix(); phoneView.position.set(...shot.pos); phoneView.lookAt(...shot.target);
+
+    const cv = renderer.domElement, pxr = renderer.getPixelRatio(), V = window.DDPhoneCam, k = Math.min(1, cv.width / V.W, cv.height / V.H);
+    const w = Math.floor(V.W * k), h = Math.floor(V.H * k), was = body.visible;
+    body.visible = phoneCam.front;
+    // tangan aksi (makan, mandi, …) menempel di kamera pemain: kamera belakang melihat persis dari situ, kamera depan tanpa tangan itu
+    const hands = aG.visible, fx = fxG.visible, rear = !phoneCam.front, page = rear && books.reading, panel = rear && s3d.isOpen;
+    let near = 0.05;
+    if (!rear) aG.visible = fxG.visible = false;
+    else if (panel) {
+      // panel 3D dibingkai utuh dalam video tegak; benda di belakang mata pemain dipotong agar dinding tidak menghalangi
+      phoneView.fov = 80;
+      const v = s3d.view(80, V.W / V.H), look = new T.Vector3(...v.look);
+      phoneView.position.set(...v.pos); phoneView.lookAt(look);
+      near = Math.max(near, phoneView.position.distanceTo(look) - camera.position.distanceTo(look));
+    } else if (hands) { phoneView.position.copy(camera.position); phoneView.quaternion.copy(camera.quaternion); }
+    phoneView.near = near; phoneView.updateProjectionMatrix();
+    renderer.getViewport(vView);
+    renderer.setViewport(0, 0, w / pxr, h / pxr); renderer.setScissor(0, 0, w / pxr, h / pxr); renderer.setScissorTest(true);
+    if (page) books.overlay(V.W / V.H);
+    else {
+      phonePost.configure(gfx.cfg); phonePost.render(scene, phoneView, [w, h]);
+      if (panel) s3d.paint(renderer, phoneView);
+      else if (rear && reading) books.overlay(V.W / V.H);
+    }
+    phoneCam.frame(cv, 0, cv.height - h, w, h);
+    renderer.setScissorTest(false); renderer.setViewport(vView);
+    body.visible = was; aG.visible = hands; fxG.visible = fx;
+  }
   // jendela diminimize/di tray bisa membuat requestAnimationFrame berhenti: kamera tetap harus jalan
   let lastTick = 0;
   setInterval(() => {
@@ -3822,13 +4207,19 @@
     const focused = document.hasFocus();
     // saat fokus ikuti vsync monitor: membatasi 60 di layar 144Hz membuat jarak antar-frame tidak rata (patah-patah saat menoleh)
     if (!focused && now - last < 32) return; // jendela tak fokus cukup ±30 fps
+    const cap = gfx.cfg.fps;
+    if (cap && now - last < 1000 / cap - 3) return;
     // panel TV menutupi hampir seluruh ruangan: sisakan GPU untuk memutar video & meng-encode stream ke tamu
     if (tvWebMode() && seatK === 1 && now - last < 45) return;
     const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
     if (books.active && (mode !== 'busy' || gameOpen() || flat)) books.close();
     if (s3d.isOpen && (mode !== 'busy' || gameOpen() || flat)) s3d.close();
-    if (flat) return;
+    if (flat) { phoneCam.stop(); return; }
     const camDue = !!window.DDVcam && window.DDVcam.due(now);
+    const phoneDue = phoneCam.due(now);
+    if (phoneWasLive && !phoneCam.live) phonePost.release();
+    phoneWasLive = phoneCam.live;
+    if (window.DDTvShare) window.DDTvShare.record(phoneWasLive);
     // jendela tersembunyi: hanya kamera meeting yang tetap digambar
     if (document.hidden) { if (camDue) { shootVcam(now); idleDrawn = false; } return; }
     const t = now / 1000;
@@ -3837,22 +4228,19 @@
     myBook = books.held; books.hud(reading);
     if (myBook && cat.carried()) books.putAway();
     stepTween(now);
-    if (typeof App !== 'undefined' && kioskLed) {
-      const m = App.attached ? ledOn : ledOff;
-      if (kioskLed.material !== m) { kioskLed.material = m; idleDrawn = false; }
-    }
     // sebelum jeda panel: bola & catur tetap berjalan untuk tamu walau host sedang membuka komputer
     if (window.DDGames && DDGames.update && DDGames.update(dt, ents, { x: p.x, z: p.z, v: Math.hypot(p.vx, p.vz) }, loungeApi.at)) idleDrawn = false;
     // membaca buku: ruangan tidak digambar, hanya buku (itu pun bila berubah)
-    if (books.reading) { books.frame(dt); return; }
+    // kanvas baru saja dipakai kamera HP: halaman layar penuh harus digambar ulang
+    if (books.reading) { if (phoneDue) { shootPhone(false); books.repaint(); } books.frame(dt); return; }
     // Mode Fokus: lampu meredup pelan
     const exposure = focus.dimmed ? 0.7 : inL && lMode === 'bioskop' && videoTex ? 0.75 : 1.3, gap = exposure - renderer.toneMappingExposure;
     if (gap) { renderer.toneMappingExposure = Math.abs(gap) < 0.01 ? exposure : renderer.toneMappingExposure + gap * Math.min(1, dt * 2); idleDrawn = false; }
     // panel terbuka menutupi ruangan: gambar sekali saja lalu istirahat
-    if (mode === 'open' && idleDrawn && !camDue && !(activeCustom && panels()[activeCustom].live)) return;
+    if (mode === 'open' && idleDrawn && !camDue && !phoneDue && !(activeCustom && panels()[activeCustom].live)) return;
     if (mode !== 'open') idleDrawn = false;
     frame++;
-    if (mode === 'free' && focused && !tvWebMode()) {
+    if (mode === 'free' && focused && !tvWebMode() && gfx.cfg.adaptive && (!cap || cap >= 60)) {
       const next = scaler.sample(raw, now);
       if (next !== null) { pr = next; resize(); }
     }
@@ -3870,16 +4258,24 @@
       p.vx += ((f || r ? (wx / len) * sp : 0) - p.vx) * k; p.vz += ((f || r ? (wz / len) * sp : 0) - p.vz) * k;
       const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
       let hit = false;
-      const stuck = blocked(p.x, p.z);
-      if (stuck || !blocked(nx, p.z)) p.x = nx; else { if (Math.abs(p.vx) > 1.2) hit = true; p.vx = 0; }
-      if (stuck || !blocked(p.x, nz)) p.z = nz; else { if (Math.abs(p.vz) > 1.2) hit = true; p.vz = 0; }
+      const stuck = !p.up && blocked(p.x, p.z);
+      // di tangga/rooftop posisinya diatur stairStep, di luar itu tumbukan biasa
+      const move = (x, z) => {
+        const s = p.x > 100 ? undefined : window.DDBuild.stairStep(p.up, p.x, p.z, x, z, rooms);
+        if (s) p.up = s.up; else if (s === null || (!stuck && blocked(x, z))) return false;
+        p.x = x; p.z = z; return true;
+      };
+      if (!move(nx, p.z)) { if (Math.abs(p.vx) > 1.2) hit = true; p.vx = 0; }
+      if (!move(p.x, nz)) { if (Math.abs(p.vz) > 1.2) hit = true; p.vz = 0; }
       if (hit && now - lastBump > 400) { SFX.bump(); lastBump = now; }
       const before = Math.floor(p.bob / (Math.PI / 2));
       p.bob += Math.hypot(p.vx, p.vz) * dt * 2.4;
       if (Math.floor(p.bob / (Math.PI / 2)) !== before) SFX.step(keys.has('shift'));
     }
     p.ey += ((p.sit ? p.sit.ey : EYE) - p.ey) * Math.min(1, dt * 7);
-    p.fy += (floorAt(p.sit ? p.sit.tx : p.x, p.sit ? p.sit.tz : p.z) - p.fy) * Math.min(1, dt * 8);
+    // dicek tiap frame: atap bisa diganti atau pemain dipindahkan (gerbang, reset) saat masih di atas
+    if (p.up) { const s = p.x > 100 ? null : window.DDBuild.stairStep(p.up, p.x, p.z, p.x, p.z, rooms); if (s) p.uy = s.y; else p.up = null; }
+    p.fy += ((p.up ? p.uy : floorAt(p.sit ? p.sit.tx : p.x, p.sit ? p.sit.tz : p.z)) - p.fy) * Math.min(1, dt * 8);
     if (photo.active && (mode !== 'busy' || gameOpen())) photo.exit();
     { const fov = photo.active ? photo.fov : gameOpen() ? 50 : zoom && mode === 'free' && !pedit ? ZOOM_FOV : FOV; if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); idleDrawn = false; } }
     camera.position.set(p.x, p.fy + p.ey + (p.sit ? 0 : Math.sin(p.bob * 2) * 0.022), p.z);
@@ -3894,7 +4290,7 @@
     };
     ents.forEach((e) => { if (e.door) animDoor(e); }); linkDoors.forEach(animDoor);
     // atap disembunyikan saat kamera di dalam rumah, supaya tepi/garis atap tak pernah mengintip dari dalam
-    { const hide = inRoom(camera.position.x, camera.position.z); if (roofs.length && roofs[0].visible === hide) { roofs.forEach((o) => { o.visible = !hide; }); idleDrawn = false; } }
+    { const hide = !p.up && inRoom(camera.position.x, camera.position.z); if (roofs.length && roofs[0].visible === hide) { roofs.forEach((o) => { o.visible = !hide; }); idleDrawn = false; } }
     if (pcat) {
       if (inL) stopPlayerEdit(); else { catCam(); body.visible = false; idleDrawn = false; }
     } else if (pedit) {
@@ -3909,9 +4305,12 @@
       poseBody(); if (cat.carried() && !myEmo) cradle(parts); body.visible = true; idleDrawn = false;
       const hide = inRoom(c.x, c.z); roofs.forEach((o) => { o.visible = !hide; });
     }
-    if (mode === 'free') { if ((frame & 1) === 0) lastHit = aim(); setHover(editing || gameOpen() || wall.isOpen ? null : lastHit); }
+    if (mode === 'free') { if ((frame & 1) === 0) lastHit = aim(); setHover(editing || gameOpen() || wall.isOpen || p.up || builder.active ? null : lastHit); }
+    if (builder.active && (mode !== 'free' || editing || pedit || inL || visiting)) builder.stop();
+    if (builder.update(dt, p.x < 100 && yard ? yard.rainLevel : 0)) idleDrawn = false;
+    if (delivery.update(dt)) idleDrawn = false;
     if (editing && selEnt) selBox.setFromObject(selEnt.g);
-    const wantLock = !TOUCH && mode === 'free' && !editing && !pedit && !catNaming() && !tvOpen() && !gameOpen() && !wall.isOpen && !document.body.classList.contains('settings');
+    const wantLock = !TOUCH && mode === 'free' && !editing && !pedit && !catNaming() && !tvOpen() && !gameOpen() && !wall.isOpen;
     if (wantLock && !wasFree) lockTries = 12;
     if (wantLock && !locked && lockTries > 0 && now - lockAt > 250) { lockAt = now; lockTries--; tryLock(); }
     if (!wantLock || locked) lockTries = 0;
@@ -3945,17 +4344,22 @@
     });
     lights.update(camera.position, dt);
     scheduleShadow();
-    if (!warmed) { Perf.warmUp(T, renderer, scene, camera, mirrorRT); warmed = true; }
+    if (!warmed) { Perf.warmUp(T, renderer, scene, camera, mirrorRT, post.render); warmed = true; }
     if (camDue) shootVcam(now); // sebelum render utama, yang menimpa potongan kamera di kanvas
+    if (phoneDue) shootPhone(reading);
     renderMirror();
-    renderer.render(scene, camera);
+    post.render(scene, camera);
+    if (boot) { const el = boot; boot = null; el.classList.add('done'); setTimeout(() => el.remove(), 500); }
+    countFps(now);
     if (reading) books.draw(dt, { bob: p.bob, speed: p.sit ? 0 : Math.hypot(p.vx, p.vz) });
     s3d.frame(renderer);
     if (tvWebMode()) tvWebPlace(seatK === 1);
     if (mode === 'open') idleDrawn = true;
   }
 
-  resize(); requestAnimationFrame(tick); SFX.ambient(true); dispatchEvent(new Event('dd:room'));
+  resize(); SFX.ambient(true); dispatchEvent(new Event('dd:room'));
+  // beri browser kesempatan menggambar layar loading sebelum kompilasi shader membekukan thread
+  requestAnimationFrame(() => setTimeout(() => { applyGfx(); requestAnimationFrame(tick); }, 0));
   if (DESKTOP) $('mode3d').style.display = 'none';
   else if (store) store.get(KEY).then((r) => { if (r[KEY] === false) setFlat(true); else $('mode3d').textContent = 'Tampilan biasa'; });
 })();

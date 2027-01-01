@@ -2,6 +2,7 @@
 <html lang="id"><head><meta charset="utf-8"><title>Frasydi Desk</title><link rel="icon" href="icons/icon32.png"><link rel="stylesheet" href="dashboard.css"><link rel="stylesheet" href="scene.css"><link rel="stylesheet" href="panels.css"></head>
 <body>
 <canvas id="gl"></canvas>
+<div id="boot" role="status"><i></i><b>Menyiapkan ruangan…</b><span>Masih memuat grafis, aplikasinya tidak macet. Pertama kali dibuka bisa lebih lama.</span></div>
 <header>
   <div class="brand"><img src="icons/icon48.png" alt=""><span>Frasydi Desk</span></div>
   <select id="target" title="Tab target"></select>
@@ -10,8 +11,8 @@
   <span id="status" class="pill">…</span>
   <span id="count" class="muted"></span>
   <span class="grow"></span>
-  <button id="closeS" class="sm" title="Esc" data-icon="x">Tutup</button>
   <button id="mode3d" class="sm" title="Ganti antara ruangan 3D dan tampilan biasa">Tampilan biasa</button>
+  <div id="gfx"></div>
   <div id="gset"></div>
   <div id="ghset"></div>
 </header>
@@ -20,8 +21,9 @@
 <button id="bgm" title="Musik latar (J)" data-icon="music"></button>
 <button id="skybtn" title="Waktu &amp; cuaca (P)" data-icon="cloud"></button>
 <button id="hudbtn" title="Sembunyikan HUD (I)" aria-pressed="false" data-icon="eye"></button>
+<button id="keysbtn" title="Tampilkan bantuan tombol (/)" aria-pressed="false">?</button>
 <div id="cross"></div>
-<div id="hint"><span class="hk hm"><kbd data-icon="mouse"></kbd>Klik layar: kendalikan mouse</span><i></i><span class="hk"><kbd>W A S D</kbd>Jalan</span><span class="hk"><kbd>Shift</kbd>Lari</span><i></i><span class="hk"><kbd>E</kbd>Buka / duduk</span><span class="hk"><kbd>Z</kbd>Zoom</span><span class="hk"><kbd>O</kbd>Foto</span><span class="hk"><kbd>I</kbd>Sembunyikan HUD</span><span class="hk cls"><kbd>X</kbd>Layar penuh</span><span class="hk cls"><kbd>H</kbd>Angkat tangan</span><span class="hk"><kbd>F</kbd>HP chat</span><span class="hk"><kbd>G</kbd>Emot</span><span class="hk"><kbd>L</kbd>Log server</span><span class="hk"><kbd>V</kbd>Mic</span><span class="hk"><kbd>M</kbd>Bisukan SFX</span><span class="hk"><kbd>J</kbd>Musik latar</span><span class="hk"><kbd>P</kbd>Waktu &amp; cuaca</span><i></i><span class="hk"><kbd>Esc</kbd>Lepas / kembali</span></div>
+<div id="hint"><span class="hk hm"><kbd data-icon="mouse"></kbd>Klik layar: kendalikan mouse</span><i></i><span class="hk"><kbd>W A S D</kbd>Jalan</span><span class="hk"><kbd>Shift</kbd>Lari</span><i></i><span class="hk"><kbd>E</kbd>Buka / duduk</span><span class="hk"><kbd>Z</kbd>Zoom</span><span class="hk"><kbd>O</kbd>Foto</span><span class="hk"><kbd>X</kbd>Mode bangun</span><span class="hk"><kbd>I</kbd>Sembunyikan HUD</span><span class="hk cls"><kbd>X</kbd>Layar penuh</span><span class="hk cls"><kbd>H</kbd>Angkat tangan</span><span class="hk"><kbd>F</kbd>HP: chat, kamera, pengaturan</span><span class="hk"><kbd>G</kbd>Emot</span><span class="hk"><kbd>L</kbd>Log server</span><span class="hk"><kbd>V</kbd>Mic</span><span class="hk"><kbd>M</kbd>Bisukan SFX</span><span class="hk"><kbd>J</kbd>Musik latar</span><span class="hk"><kbd>P</kbd>Waktu &amp; cuaca</span><i></i><span class="hk"><kbd>Esc</kbd>Lepas / kembali</span><span class="hk"><kbd>/</kbd>Tutup bantuan</span></div>
 <div id="tip"></div>
 <div id="panel">
   <div id="ptitle"><i></i><i></i><i></i><span id="picon"></span><span id="pname"></span><span id="pgroup"></span><span class="grow"></span><button id="closeP" title="Esc" data-icon="arrow-left">Kembali ke ruangan</button></div>
@@ -49,9 +51,15 @@
 <script src="music.js"></script>
 <script src="lib/three.min.js"></script>
 <script src="screen3d.js"></script>
+<script src="play3d.js"></script>
+<script src="build.js"></script>
+<script src="delivery.js"></script>
 <script src="avatar.js"></script>
 <script src="meetroom.js"></script>
 <script src="perf.js"></script>
+<script src="graphics.js"></script>
+<script src="postfx.js"></script>
+<script src="phonecam.js"></script>
 <script src="games.js"></script>
 <script src="outdoor.js"></script>
 <script src="photo.js"></script>

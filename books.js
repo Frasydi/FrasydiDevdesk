@@ -652,6 +652,25 @@
       renderer.autoClear = false; renderer.clearDepth(); renderer.render(sc.scene, sc.camera); renderer.autoClear = auto;
     }
 
+    // buku untuk kamera belakang HP (halaman layar penuh atau buku di tangan), di viewport aktif dengan rasio layar HP
+    function overlay(aspect) {
+      const reader = view === 'read';
+      if (!rd || (!reader && (!rd.carry || active))) return;
+      const old = sc.camera.aspect, auto = renderer.autoClear;
+      sc.camera.aspect = aspect; sc.camera.updateProjectionMatrix();
+      let v;
+      if (reader) {
+        const closed = closedNow();
+        v = { x: (closed ? rd.W / 2 : 0) + rd.pan.x, y: rd.pan.y - 0.09 / rd.zoom, d: fitDist(closed ? rd.W / 2 : rd.W) / rd.zoom };
+      } else v = heldView(rd.W, aspect, big, closedNow());
+      sc.camera.position.set(v.x, v.y, v.d); sc.camera.lookAt(v.x, v.y, 0);
+      if (!reader) { renderer.autoClear = false; renderer.clearDepth(); }
+      renderer.render(sc.scene, sc.camera); renderer.autoClear = auto;
+      sc.camera.aspect = old; sc.camera.updateProjectionMatrix();
+    }
+
+    const repaint = () => { if (rd) rd.dirty = true; };
+
     function showReader() {
       root.className = 'on read';
       const stage = el('div', 'bk-stage');
@@ -754,7 +773,7 @@
     addEventListener('drop', (e) => { if (view !== 'lib' || !e.dataTransfer) return; e.preventDefault(); importFiles([...e.dataTransfer.files]); });
 
     refresh();
-    return { open, close, frame, draw, hud, flip, resize: resizeHeld, expand, putAway, get active() { return active; }, get reading() { return active && view === 'read'; },
+    return { open, close, frame, draw, overlay, repaint, hud, flip, resize: resizeHeld, expand, putAway, get active() { return active; }, get reading() { return active && view === 'read'; },
       get held() { return rd && rd.carry ? { title: rd.meta.title.slice(0, 60), color: rd.meta.color } : null; } };
   }
 
