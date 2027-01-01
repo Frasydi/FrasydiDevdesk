@@ -340,7 +340,7 @@ function makeTray() {
   if (tray) return;
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 16, height: 16 }));
   tray.setToolTip('Frasydi Desk: aktif di latar belakang (voice room / kamera game)');
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Buka Frasydi Desk', click: showDash }, { type: 'separator' }, { label: 'Tutup aplikasi', click: () => { quitting = true; app.quit(); } }]));
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Buka Frasydi Desk', click: showDash }, { type: 'separator' }, { label: 'Tutup aplikasi', click: () => { instances.quitOthers({ app, fs, base: baseData, slot }); quitNow(); } }]));
   tray.on('click', showDash);
 }
 ipcMain.on('voice:room', (_e, on) => {
@@ -348,6 +348,9 @@ ipcMain.on('voice:room', (_e, on) => {
   if (!voiceRoom && !camOn && dashWin && !dashWin.isDestroyed() && !dashWin.isVisible()) { quitting = true; app.quit(); }
 });
 app.on('before-quit', () => { quitting = true; });
+// paksa keluar kalau ada jendela/proses yang macet, supaya tidak tertinggal di background
+function quitNow() { quitting = true; setTimeout(() => app.exit(0), 5000); app.quit(); }
+app.on('second-instance', (_e, _argv, _cwd, data) => { if (data && data.quitAll) quitNow(); });
 
 function createWindows() {
   bgWin = new BrowserWindow({ show: false, webPreferences: { preload: path.join(__dirname, 'preload-bg.js'), contextIsolation: false, sandbox: false, backgroundThrottling: false } });
@@ -385,11 +388,12 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // laptop dua GPU sering menjalankan Electron di GPU terintegrasi; minta GPU diskrit (GTX/RTX)
 app.commandLine.appendSwitch('force_high_performance_gpu');
 // tiap instance memakai profil sendiri: tidak berebut cache, dan di multiplayer terhitung sebagai pemain berbeda
+const instances = require('./instances');
 const baseData = app.getPath('userData');
 let slot = 1;
 while (!app.requestSingleInstanceLock()) {
-  if (++slot > 4) { app.exit(0); break; }
-  const dir = `${baseData}-${slot}`;
+  if (++slot > instances.MAX) { app.exit(0); break; }
+  const dir = instances.profile(baseData, slot);
   fs.mkdirSync(dir, { recursive: true });
   app.setPath('userData', dir);
 }
