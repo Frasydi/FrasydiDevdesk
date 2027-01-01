@@ -74,6 +74,7 @@
   function disposeTree(root) {
     root.traverse((m) => {
       if (!m.geometry) return;
+      if (m.skeleton) m.skeleton.dispose();
       m.geometry.dispose();
       [].concat(m.material).forEach((x) => { if (x.map) x.map.dispose(); x.dispose(); });
     });
@@ -290,7 +291,7 @@
         const h = it.opt.hover, r = it.opt.rot || [0, 0, 0];
         va.fromArray(it.opt.pos || [0, 0, 0]);
         if (h && hover === it.id) va.add(vb.fromArray(h));
-        it.rest.lerp(va, k);
+        if (it.opt.snap) it.rest.copy(va); else it.rest.lerp(va, k);
         it.holder.position.copy(it.rest);
         if (h && now - (pressed[it.id] || 0) < 140) it.holder.position.sub(vb.fromArray(h).multiplyScalar(1.6));
         it.holder.quaternion.slerp(qa.setFromEuler(eu.set(r[0], r[1], r[2])), k);
@@ -381,6 +382,9 @@
       if (!active && (e.key === ' ' || e.key.startsWith('Arrow'))) e.preventDefault();
       dirty = true;
     }, true);
+    // untuk permainan yang tombolnya ditahan
+    addEventListener('keyup', (e) => { if (spec && spec.onKeyUp) spec.onKeyUp(e); }, true);
+    addEventListener('blur', () => { if (spec && spec.onBlur) spec.onBlur(); });
 
     return {
       open, close, hide, view, frame, paint, screenRect, set, get, focus,
@@ -392,7 +396,7 @@
     };
   }
 
-  const api = { create, fitDistance, windowStart, ellipsis };
+  const api = { create, fitDistance, windowStart, ellipsis, write };
   if (typeof window !== 'undefined') window.DDScreen = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

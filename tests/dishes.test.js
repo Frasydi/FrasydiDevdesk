@@ -26,6 +26,13 @@ test('piring: ditaruh, diambil, dimakan bertahap, lalu dicuci', () => {
   assert.deepStrictEqual(s.list, [b]);
 });
 
+test('ikan bakar: ukurannya tetap, dagingnya berkurang per suap sampai tinggal tulang', () => {
+  const T = require('../lib/three.min.js');
+  const count = (left, name) => D.build(T, { kind: 'bakar', left, dirty: left <= 0 }).children.filter((m) => m.name === name).length;
+  assert.deepStrictEqual([1, 4 / 7, 1 / 7, 0].map((left) => count(left, 'flesh')), [7, 4, 1, 0]);
+  assert.ok(count(0, 'bone') > 5 && count(0, 'bone') === count(1, 'bone'));
+});
+
 test('animasi: makanan terbawa dari piring ke mulut, cangkir terangkat lalu kembali', () => {
   const plate = [0, 0, -0.6], mouth = D.bitePose(1.6, plate).bowl;
   assert.strictEqual(D.bitePose(0.5, plate).food, false, 'sendok kosong sebelum menyendok');

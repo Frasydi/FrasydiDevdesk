@@ -203,7 +203,7 @@
     return { id: 'cuaca', size: [1000, 680], tilt: 0.18, turn: -0.2, refresh: 0.5, draw };
   }
 
-  const api = { KEYMAP, isBlack, noteFreq, newSnake, turnSnake, stepSnake, audio, piano, arcade, fokus, cuaca, COLS, ROWS };
+  const api = { KEYMAP, isBlack, noteFreq, newSnake, turnSnake, stepSnake, tone, audio, piano, arcade, fokus, cuaca, COLS, ROWS };
   if (typeof window !== 'undefined') window.DDPlay = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

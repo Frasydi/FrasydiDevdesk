@@ -90,6 +90,31 @@
     };
   }
 
+  // ikan tidak mengecil: dagingnya habis seiris tiap suap (dari ekor) sampai tinggal kepala, tulang, dan ekor
+  function grilledFish(T, add, ball, cyl, left) {
+    const mid = -0.01, half = 0.08, neck = -0.045, step = (mid + half - neck) / PORTIONS;
+    const girth = (x) => Math.sqrt(Math.max(0, 1 - ((x - mid) / half) ** 2));
+    const slice = (x0, x1, color) => {
+      const pts = [new T.Vector2(0, x0)];
+      for (let i = 0; i <= 5; i++) { const x = x0 + ((x1 - x0) * i) / 5; pts.push(new T.Vector2(0.05 * girth(x), x)); }
+      pts.push(new T.Vector2(0, x1));
+      const geo = new T.LatheGeometry(pts, 24); geo.rotateZ(-Math.PI / 2); geo.scale(1, 0.4, 0.7);
+      return add(geo, color, 0, 0.027, 0, { side: T.DoubleSide });
+    };
+    const bone = (w, x, z, len) => { const m = add(new T.BoxGeometry(w, 0.003, len), 0xf1ead8, x, 0.012, z); m.name = 'bone'; return m; };
+    slice(mid - half, neck, 0xb45309);
+    add(ball(0.007), 0x111827, -0.065, 0.042, 0.015);
+    const tail = add(new T.ConeGeometry(0.032, 0.04, 3), 0x92400e, 0.088, 0.016, 0); tail.rotation.z = Math.PI / 2; tail.scale.z = 0.25;
+    bone(0.125, 0.012, 0, 0.005);
+    for (let x = neck + 0.012; x < 0.065; x += 0.016) bone(0.004, x, 0, 0.065 * girth(x));
+    for (let i = 0; i < left; i++) {
+      const x0 = neck + i * step, x = x0 + step / 2;
+      slice(x0, x0 + step, 0xb45309).name = 'flesh';
+      if (i % 2) add(new T.BoxGeometry(0.006, 0.003, 0.05 * girth(x)), 0x451a03, x, 0.027 + 0.02 * girth(x), 0).name = 'mark';
+    }
+    add(cyl(0.022, 0.022, 0.008), 0xfacc15, 0.03, 0.016, 0.07);
+  }
+
   function build(T, d) {
     const g = new T.Group();
     const add = (geo, color, x, y, z, o) => {
@@ -112,7 +137,8 @@
     } else {
       const bowl = d.kind === 'sup';
       add(lathe(bowl ? [[0, 0], [0.05, 0], [0.095, 0.062], [0.085, 0.062], [0.045, 0.012], [0, 0.012]] : [[0, 0], [0.085, 0], [0.135, 0.022], [0.128, 0.025], [0.083, 0.009], [0, 0.009]]), bowl ? 0x93c5fd : 0xf8fafc, 0, 0, 0, both);
-      if (d.dirty) {
+      if (d.kind === 'bakar') grilledFish(T, add, ball, cyl, d.dirty ? 0 : portions(d));
+      else if (d.dirty) {
         const y = bowl ? 0.014 : 0.011;
         [[-0.03, 0.02], [0.025, -0.015], [0.005, 0.035], [-0.01, -0.035]].forEach(([x, z], i) => add(cyl(0.012 - i * 0.002, 0.012 - i * 0.002, 0.002), i % 2 ? 0x92400e : 0xca8a04, x, y, z));
       } else {
@@ -121,12 +147,6 @@
         if (bowl) {
           bit(cyl(0.078, 0.068, 0.006), 0xdc2626, 0, 0.045, 0, { roughness: 0.2 });
           [[0.025, 0.01], [-0.02, -0.025], [-0.03, 0.025]].forEach(([x, z]) => bit(ball(0.009), 0x22c55e, x, 0.049, z));
-        } else if (d.kind === 'bakar') {
-          bit(ball(0.05), 0xb45309, -0.01, 0.027, 0).scale.set(1.6, 0.4, 0.7);
-          const tail = bit(new T.ConeGeometry(0.032, 0.04, 3), 0x92400e, 0.088, 0.024, 0); tail.rotation.z = Math.PI / 2; tail.scale.z = 0.25;
-          bit(ball(0.007), 0x111827, -0.065, 0.042, 0.015);
-          [-0.025, 0.005, 0.035].forEach((x) => bit(new T.BoxGeometry(0.007, 0.004, 0.05), 0x451a03, x, 0.047, 0).rotation.y = 0.4);
-          bit(cyl(0.022, 0.022, 0.008), 0xfacc15, 0.03, 0.016, 0.07);
         } else {
           bit(ball(0.07), d.kind === 'pesta' ? 0xfbbf24 : 0xd97706, 0, 0.012, 0).scale.y = 0.55;
           for (let i = 0; i < 22; i++) {

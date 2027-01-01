@@ -162,7 +162,7 @@
       bigAt = Date.now();
     }
     S.ws.send(raw);
-    if (o.t !== 'screen' && !(o.data && (o.data.arena || o.data.act !== undefined || o.data.cat || o.data.catlook || o.data.book || o.data.phone !== undefined || o.data.home || o.data.lib || o.data.look || o.data.wb))) log('tx', '→ ' + o.t + (o.t === 'rtc' ? ' ' + o.kind : ''));
+    if (o.t !== 'screen' && !(o.data && (o.data.arena || o.data.act !== undefined || o.data.cat || o.data.catlook || o.data.book || o.data.phone !== undefined || o.data.arc || o.data.home || o.data.lib || o.data.look || o.data.wb))) log('tx', '→ ' + o.t + (o.t === 'rtc' ? ' ' + o.kind : ''));
     return true;
   };
   function schedule() {
@@ -208,7 +208,7 @@
     ws.onmessage = (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch { log('warn', '← frame bukan JSON'); return; }
       S.lastPong = Date.now();
-      if (m.t !== 'state' && m.t !== 'pong' && !(m.data && (m.data.arena || m.data.home || m.data.lib || m.data.look || m.data.game || m.data.wb))) log('rx', '← ' + m.t + (m.t === 'error' ? ` ${m.code}: ${m.msg || ''}` : ''));
+      if (m.t !== 'state' && m.t !== 'pong' && !(m.data && (m.data.arc || m.data.arena || m.data.home || m.data.lib || m.data.look || m.data.game || m.data.wb))) log('rx', '← ' + m.t + (m.t === 'error' ? ` ${m.code}: ${m.msg || ''}` : ''));
       onMsg(m);
     };
   }
@@ -267,7 +267,7 @@
         if (inHouse() && S.room.own && window.DDRoom && window.DDRoom.tv) window.DDRoom.tv.resync();
         break;
       // aksi perabot menumpang relay rtc (data dibiarkan utuh oleh server), jadi server tak perlu diubah
-      case 'rtc': if (m.data && m.data.arena) { if (window.DDArena) window.DDArena.rtc(m); } else if (m.data && m.data.act !== undefined) lounge('act', m.from, m.data.act); else if (m.data && m.data.cat) lounge('catHeld', m.from, m.data.cat); else if (m.data && m.data.book) lounge('bookHeld', m.from, m.data.book); else if (m.data && m.data.phone !== undefined) lounge('phoneHeld', m.from, m.data.phone); else if (m.data && m.data.look) lounge('dress', m.from, m.data.look); else if (m.data && m.data.catlook) { if (inHouse() && !S.room.own) window.DDRoom.cat.visit(m.data.catlook); } else if (m.data && m.data.home) { if (window.DDHomeSync) window.DDHomeSync.rtc(m); } else if (m.data && m.data.lib) { if (window.DDBookShare) window.DDBookShare.rtc(m); } else if (m.data && m.data.game) { if (window.DDGames) window.DDGames.rtc(m); } else if (m.data && m.data.tv) share('rtc', m); else if (m.data && m.data.cls) cls('rtc', m); else if (m.data && m.data.wb) wb('rtc', m); else voice('rtc', m); break;
+      case 'rtc': if (m.data && m.data.arc) { if (window.DDArcade) window.DDArcade.receive(m); } else if (m.data && m.data.arena) { if (window.DDArena) window.DDArena.rtc(m); } else if (m.data && m.data.act !== undefined) lounge('act', m.from, m.data.act); else if (m.data && m.data.cat) lounge('catHeld', m.from, m.data.cat); else if (m.data && m.data.book) lounge('bookHeld', m.from, m.data.book); else if (m.data && m.data.phone !== undefined) lounge('phoneHeld', m.from, m.data.phone); else if (m.data && m.data.look) lounge('dress', m.from, m.data.look); else if (m.data && m.data.catlook) { if (inHouse() && !S.room.own) window.DDRoom.cat.visit(m.data.catlook); } else if (m.data && m.data.home) { if (window.DDHomeSync) window.DDHomeSync.rtc(m); } else if (m.data && m.data.lib) { if (window.DDBookShare) window.DDBookShare.rtc(m); } else if (m.data && m.data.game) { if (window.DDGames) window.DDGames.rtc(m); } else if (m.data && m.data.tv) share('rtc', m); else if (m.data && m.data.cls) cls('rtc', m); else if (m.data && m.data.wb) wb('rtc', m); else voice('rtc', m); break;
       case 'talk': voice('talk', m.id, m.to); break;
       case 'speaking': lounge('speaking', m.id, !!m.on); break;
       case 'player_leave': { lounge('drop', m.id); voice('leave', m.id); share('leave', m.id); const n = nameOf(m.id); S.players.delete(m.id); delete S.typing[m.id]; if (window.DDGames) window.DDGames.leave(m.id); if (S.target === m.id) S.target = 'room'; cls('leave', m.id); wb('leave', m.id); sys(n + ' keluar'); if (window.DDArena) window.DDArena.leave(m.id); break; }
@@ -619,7 +619,7 @@
     lastSent = key; send({ t: 'move', x: r(m.x), z: r(m.z), yaw: r(m.yaw), pitch: r(m.pitch), anim: m.anim });
   }, 100);
 
-  window.DDMulti = { log, get phoneOpen() { return !!S.phone; }, get status() { return S.status; }, get room() { return S.room; }, get players() { return [...S.players.values()]; }, send, connect: () => connect(true), openLogs: () => toggleLogs(true), openPhone: () => togglePhone(true), openGate: () => toggleGate(true), closeGate: () => toggleGate(false), goHome: enterHome, get name() { return myName(); },
+  window.DDMulti = { log, get phoneOpen() { return !!S.phone; }, get status() { return S.status; }, get room() { return S.room; }, get me() { return S.me; }, get players() { return [...S.players.values()]; }, send, connect: () => connect(true), openLogs: () => toggleLogs(true), openPhone: () => togglePhone(true), openGate: () => toggleGate(true), closeGate: () => toggleGate(false), goHome: enterHome, get name() { return myName(); },
     hostRoom: () => { S.gateErr = ''; send({ t: 'create', name: myName(), avatar: myAvatar(), table: { shape: 'bulat', seats: 8 } }); },
     joinRoom: (code) => { S.gateErr = ''; send({ t: 'join', code, name: myName(), avatar: myAvatar() }); } };
 })();

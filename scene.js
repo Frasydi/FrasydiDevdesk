@@ -477,7 +477,8 @@
   const hemi = new T.HemisphereLight(0xaab4ff, 0x3a3028, 1.05); scene.add(hemi);
   const sun = new T.DirectionalLight(0xffffff, 1.1); sun.position.set(5, 9, 7); sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 30 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.015; scene.add(sun);
-  const warm = lights.add(new T.PointLight(0xffc27a, 28, 16)); warm.position.set(0, 3.8, -1.5); scene.add(warm);
+  // ruangan tidak punya lampu otomatis (lihat perabot lampu); cahaya sekitar diredupkan di dalam ruangan
+  let hemiBase = 1.05, sunBase = 1.1, ambK = 1;
 
   /* ---------- kamera & input ---------- */
   // Pemain: manusia setinggi mata EYE, berjalan di lantai dengan tabrakan sederhana
@@ -1388,7 +1389,7 @@
     return h ? { it: h.object.userData.item, d: h.distance } : null;
   }
   // teras terbuka dihitung luar rumah
-  const indoors = () => !p.up && inRoom(camera.position.x, camera.position.z) && !roomAt(camera.position.x, camera.position.z).open;
+  const indoors = () => !p.up && !DDRc.builder.active && inRoom(camera.position.x, camera.position.z) && !roomAt(camera.position.x, camera.position.z).open;
   // duduk di kursi/sofa: kamera turun ke tinggi mata duduk, berdiri dengan WASD / Esc / Spasi
   let seatHover = null, mirrorHover = false, bowlHover = null;
   function turnYaw(yaw, ms = 450) {
@@ -1465,7 +1466,12 @@
     mouse.x = e.clientX; mouse.y = e.clientY; mouse.nx = (e.clientX / innerWidth) * 2 - 1; mouse.ny = -(e.clientY / innerHeight) * 2 + 1;
     if (!drag || locked || mode !== 'free' || mpOpen()) return;
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) drag.moved = true;
-    if (drag.moved && !gameOpen()) { p.yaw -= (e.clientX - drag.x) * 0.004; p.pitch = clamp(p.pitch - (e.clientY - drag.y) * 0.004, -1.4, 1.4); canvas.classList.add('drag'); }
+    if (drag.moved && !gameOpen()) {
+      // mode bangun arena: yang diputar kamera melayangnya, bukan pandangan pemain
+      if (DDRc.builder.active) DDRc.builder.orbit(e.clientX - drag.x, e.clientY - drag.y);
+      else { p.yaw -= (e.clientX - drag.x) * 0.004; p.pitch = clamp(p.pitch - (e.clientY - drag.y) * 0.004, -1.4, 1.4); }
+      canvas.classList.add('drag');
+    }
     drag.x = e.clientX; drag.y = e.clientY;
   });
   canvas.addEventListener('pointerup', (e) => {
@@ -1474,6 +1480,11 @@
     // menyeret untuk membidik tetap dihitung sebagai pukulan
     if (d && mode === 'free' && sportOpen()) { sportPointer('up', e); return; }
     if (d && mode === 'free' && partyOpen()) { partyPointer('up', e); return; }
+    if (d && mode === 'free' && DDRc.builder.active) {
+      // bidik dulu titik yang diklik (di layar sentuh tidak ada gerak kursor sebelumnya)
+      if (!d.moved && e.button === 0) { mouse.x = e.clientX; mouse.y = e.clientY; mouse.off = false; DDRc.builder.update(); DDRc.builder.click(); idleDrawn = false; }
+      return;
+    }
     if (!d || d.moved || mode !== 'free' || editing) return;
     if (gameOpen()) { // klik langsung ke meja catur 3D
       ray.setFromCamera(ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
@@ -1495,7 +1506,7 @@
   document.addEventListener('pointerlockerror', () => { lockTries = Math.max(lockTries, 4); });
   // gestur apa pun di halaman (bukan UI) memicu kunci mouse
   const gestureLock = (e) => {
-    if (mode === 'free' && !flat && !editing && !pedit && !locked && !gameOpen() && !mpOpen() && !e.target.closest('#panel, header, .editbar, #catbar, #heldbar, #catname, #wallui, #tvweb, #mp-phone, #mp-emo, #mp-logs, #mp-gate, input, select, textarea, button, a')) tryLock();
+    if (mode === 'free' && !flat && !editing && !pedit && !locked && !DDRc.builder.active && !gameOpen() && !mpOpen() && !e.target.closest('#panel, header, .editbar, #catbar, #heldbar, #catname, #wallui, #tvweb, #mp-phone, #mp-emo, #mp-logs, #mp-gate, input, select, textarea, button, a')) tryLock();
   };
   addEventListener('pointerdown', gestureLock, { capture: true });
   addEventListener('mousedown', gestureLock, { capture: true });
@@ -1513,7 +1524,7 @@
   }
   // tombol jalan juga merupakan gestur: langsung masuk mode tanpa kursor
   addEventListener('keydown', (e) => {
-    if (mode === 'free' && !editing && !pedit && !locked && !gameOpen() && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) tryLock();
+    if (mode === 'free' && !editing && !pedit && !locked && !DDRc.builder.active && !gameOpen() && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) tryLock();
   });
 
   const keys = new Set();
@@ -1597,7 +1608,7 @@
   addEventListener('blur', () => keys.clear());
 
   /* ---------- edit tata letak: pindah objek & tambah furnitur ---------- */
-  const LKEY = 'layout', MAXADD = 70, STEP = Math.PI / 12;
+  const LKEY = 'layout', MAXADD = 90, STEP = Math.PI / 12;
   const ents = [];
   let editing = false, selEnt = null, egrab = null, saveT = 0, place = null;
   const selBox = new T.Box3(), selHelper = new T.Box3Helper(selBox, 0xf472b6);
@@ -1613,7 +1624,16 @@
       k.arr[0] = cx - ex; k.arr[1] = cx + ex; k.arr[2] = cz - ez; k.arr[3] = cz + ez;
     } else { k.arr[0] = cx; k.arr[1] = cz; }
   }
+  // lampu plafon selalu menempel di langit-langit ruangan tempatnya berada
+  function lampSync(e) {
+    if (e.g.userData.lamp !== 'plafon') return;
+    const r = roomAt(e.g.position.x, e.g.position.z), head = e.g.getObjectByName('head');
+    head.position.y = r.h - 0.02;
+    head.traverse((o) => { if (o.isPointLight) o.intensity = window.DDLamps.ceilingPower(r); });
+  }
+  const lampMarks = (on) => ents.forEach((e) => { const m = e.g.getObjectByName('marker'); if (m) m.visible = on; });
   function syncEnt(e) {
+    lampSync(e);
     colSync(e);
     const it = e.it; if (!it) return;
     const g = e.g, r = g.rotation.y, f = it.focus, dy = g.position.y - e.home.y;
@@ -1939,12 +1959,9 @@
       r.fl = new T.Mesh(new T.PlaneGeometry(w, d), r.fm); r.fl.rotation.x = -Math.PI / 2; r.fl.position.set(cx, 0, cz); r.fl.receiveShadow = true; scene.add(r.fl);
       if (hd) hd.floor(r.fl);
     }
-    if (!r.main && !r.lt) { r.lt = lights.add(new T.PointLight(0xffe2b0, 14, 12)); scene.add(r.lt); }
-    if (r.lt) r.lt.position.set(cx, Math.max(2.2, r.h - 0.8), cz);
   }
   function dropRoomObjs(r) {
     if (r.fl) { if (hd) hd.unfloor(r.fl); scene.remove(r.fl); r.fl.geometry.dispose(); if (r.fm.map) r.fm.map.dispose(); r.fm.dispose(); r.fl = null; }
-    if (r.lt) { lights.remove(r.lt); scene.remove(r.lt); r.lt = null; }
     if (r.wm) r.wm.dispose();
   }
   function calcHoles() {
@@ -2019,6 +2036,7 @@
       if (r.stairs) topG.add(window.DDBuild.deckGroup(T, r));
     });
     if (builder) builder.applyAnim();
+    ents.forEach(lampSync);
     idleDrawn = false;
   }
 
@@ -2342,6 +2360,10 @@
   FURN.karambol = { name: 'Meja karambol', col: { type: 'r', hw: 0.44, hd: 0.44 }, floorOnly: true, use: 'karambol', build: () => window.DDPartyApp.buildCarrom(T) };
   FURN.ulartangga = { name: 'Meja ular tangga', col: { type: 'r', hw: 0.45, hd: 0.45 }, floorOnly: true, use: 'ulartangga', build: () => window.DDPartyApp.buildLadder(T) };
   FURN.kartu = { name: 'Meja kartu warna', col: { type: 'd', r: 0.55 }, floorOnly: true, use: 'kartu', build: () => window.DDPartyApp.buildCards(T) };
+  FURN.ludo = { name: 'Meja ludo', col: { type: 'r', hw: 0.54, hd: 0.46 }, floorOnly: true, use: 'ludo', build: () => window.DDLudo.build(T) };
+  FURN.mahjong = { name: 'Meja mahjong', col: { type: 'r', hw: 0.6, hd: 0.6 }, floorOnly: true, use: 'mahjong', build: () => window.DDMahjong.build(T) };
+  FURN.poker = { name: 'Meja poker', col: { type: 'd', r: 0.55 }, floorOnly: true, use: 'poker', build: () => window.DDPoker.build(T) };
+  FURN.domino = { name: 'Meja domino', col: { type: 'r', hw: 0.6, hd: 0.6 }, floorOnly: true, use: 'domino', build: () => window.DDDomino.build(T) };
   FURN.rcpos = { name: 'Pos balapan RC (halaman)', col: { type: 'd', r: 0.3 }, floorOnly: true, outdoor: true, use: 'rcpos', build: () => window.DDRc.buildPost(T) };
   // benda yang ditempel di dinding mana saja
   const wallModels = window.DDWall.models(T);
@@ -2399,11 +2421,30 @@
   });
   FURN.jadwalsholat = { name: 'Jadwal sholat', wallItem: { w: 0.78, h: 0.98 }, use: 'sholat', build: () => window.DDSholat.board(T) };
   FURN.robot = { name: 'Robot asisten', col: { type: 'd', r: 0.3 }, floorOnly: true, use: 'robot', build: () => window.DDRobot.model(T) };
+  // cahaya lampu didaftarkan ke kolam lampu saat diletakkan (spawn), bukan saat model dibuat untuk ikon
+  const lampGlow = () => mat(0xfff2d0, { emissive: 0xffd9a8, emissiveIntensity: 1.6 });
+  const lampBeam = (par, power, range, y) => { const l = new T.PointLight(0xffd9a8, power, range); l.position.y = y; l.visible = false; par.add(l); };
+  FURN.lampuplafon = { name: 'Lampu plafon', flat: true, floorOnly: true, build: () => {
+    const g = new T.Group(), head = new T.Group(); head.name = 'head'; head.userData.dyn = true; g.add(head); g.userData.lamp = 'plafon';
+    cy(0.1, 0.1, 0.04, dk, [0, -0.02, 0], head, 20); cy(0.012, 0.012, 0.22, dk, [0, -0.15, 0], head, 8);
+    cy(0.14, 0.34, 0.16, mat(0x2b2f3a, { metalness: 0.5, roughness: 0.4 }), [0, -0.34, 0], head, 28); cy(0.29, 0.29, 0.03, lampGlow(), [0, -0.43, 0], head, 28);
+    lampBeam(head, 20, 16, -0.55);
+    // penanda di lantai, hanya tampil saat edit, supaya letak lampu mudah dipilih
+    const mark = new T.Mesh(new T.RingGeometry(0.22, 0.3, 24), new T.MeshBasicMaterial({ color: 0xffd9a8, side: T.DoubleSide }));
+    mark.name = 'marker'; mark.rotation.x = -Math.PI / 2; mark.position.y = 0.02; mark.visible = false; g.add(mark); return g;
+  } };
+  FURN.lampulantai = { name: 'Lampu lantai', col: { type: 'd', r: 0.2 }, floorOnly: true, build: () => {
+    const g = new T.Group(), metal = mat(0x2b2f3a, { metalness: 0.7, roughness: 0.35 }); g.userData.lamp = 'lantai';
+    cy(0.18, 0.2, 0.04, metal, [0, 0.02, 0], g, 24); cy(0.018, 0.018, 1.45, metal, [0, 0.76, 0], g, 10);
+    cy(0.14, 0.22, 0.3, mat(0xf3e3c3, { roughness: 0.9, emissive: 0xffd9a8, emissiveIntensity: 0.5 }), [0, 1.6, 0], g, 24); cy(0.07, 0.07, 0.08, lampGlow(), [0, 1.5, 0], g, 12);
+    lampBeam(g, 9, 9, 1.55); return g;
+  } };
   const FGROUPS = [
+    ['Lampu', window.DDLamps.TYPES, 'lamp'],
     ['Sholat & asisten', ['jadwalsholat', 'robot'], 'clock'],
     ['Hiburan', ['piano', 'arcade', 'jamfokus', 'cuaca'], 'dice'],
     ['Dinding', ['kalender', 'jam', 'catatan', 'github', 'kanban'], 'clock'],
-    ['Permainan', ['catur', 'karambol', 'ulartangga', 'kartu', 'biliar', 'pingpong', 'bola', 'rcpos', 'kolam', 'kebun'], 'dice'],
+    ['Permainan', ['catur', 'karambol', 'ulartangga', 'kartu', 'mahjong', 'ludo', 'poker', 'domino', 'biliar', 'pingpong', 'bola', 'rcpos', 'kolam', 'kebun'], 'dice'],
     ['Ruang tamu & kerja', ['meja', 'kopi', 'kursi', 'kursimakan', 'bangku', 'kursisantai', 'beanbag', 'sofa', 'rak', 'tanaman', 'akuarium', 'karpet'], 'sofa'],
     ['Dapur', ['kulkas', 'kompor', 'bakcuci', 'galon', 'mejamakan', 'mesinkopi'], 'pot'],
     ['Kamar tidur', ['kasur', 'lemari', 'nakas', 'tv', 'tvbesar'], 'bed'],
@@ -2702,7 +2743,7 @@
       else if (Math.abs(q[0] - e.home.x) > 0.002 || Math.abs(q[1] - e.home.z) > 0.002 || Math.abs(q[2] - e.home.rot) > 0.002 || q[3] !== (e.wall ? e.home.y : e.home.sup)) pos[e.id] = q;
     });
     if (delivery && !arrivedOnly) add.push(...delivery.records());
-    return { pos, add, v: 17 };
+    return { pos, add, v: 18 };
   }
   function saveLayout() {
     if (visiting) return;
@@ -2718,6 +2759,7 @@
     // isi mangkuk kucing diubah-ubah, jadi tidak boleh digabung
     const g = F.build(c); if (g.userData.content) g.userData.content.userData.dyn = true;
     Perf.bake(T, g); scene.add(g); g.position.set(x, F.hole ? (sup || F.hole.y) : F.wallItem ? (sup || 1.9) : 0, z); g.rotation.y = rot;
+    g.traverse((o) => { if (o.isPointLight) lights.add(o); else if (o.name === 'marker') o.visible = editing; });
     if (F.wallItem) {
       const data = type === 'catatan' ? window.DDWall.noteData(c) : undefined;
       const e = mkEnt({ id, name: F.name, g, type, c: data, added: true, wall: true, ww: F.wallItem.w / 2, wh: F.wallItem.h / 2, dp: 0.03, use: F.use });
@@ -2737,7 +2779,7 @@
     setSup(e, sup || 0); syncEnt(e); return e;
   }
   function removeEnt(e) {
-    scene.remove(e.g); e.g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.userData.ownMap) [].concat(o.material).forEach((m) => { m.map.dispose(); m.dispose(); }); } });
+    scene.remove(e.g); e.g.traverse((o) => { if (o.isPointLight) lights.remove(o); if (o.isMesh) { o.geometry.dispose(); if (o.userData.ownMap) [].concat(o.material).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); }); } });
     if (e.col) { const l = e.col.type === 'r' ? solids : discs, i = l.indexOf(e.col.arr); if (i >= 0) l.splice(i, 1); }
     ents.splice(ents.indexOf(e), 1);
     ents.forEach((o) => { if (!o.table && !o.flat && o.sup > 0 && !o.floorOnly) { const h = supportAt(o.g.position.x, o.g.position.z, o); if (h !== o.sup) { setSup(o, h); syncEnt(o); } } });
@@ -2826,11 +2868,11 @@
     if (mode === 'open') await closeItem();
     if (mode !== 'free' || flat) return;
     if (document.pointerLockElement) document.exitPointerLock();
-    editing = true; keys.clear(); setHover(null); hint.style.opacity = 0; bar.classList.add('on'); canvas.classList.add('edit'); SFX.open(); fillIcons();
+    editing = true; keys.clear(); setHover(null); hint.style.opacity = 0; bar.classList.add('on'); canvas.classList.add('edit'); SFX.open(); fillIcons(); lampMarks(true);
   }
   function stopEdit() {
     if (!editing) return;
-    editing = false; cancelPlace(); if (PH.placing) endPlace(null); egrab = null; select(null); bar.classList.remove('on'); hbar.classList.remove('on'); canvas.classList.remove('edit', 'hot', 'drag'); hint.style.opacity = 1; saveLayout(); SFX.close();
+    editing = false; lampMarks(false); cancelPlace(); if (PH.placing) endPlace(null); egrab = null; select(null); bar.classList.remove('on'); hbar.classList.remove('on'); canvas.classList.remove('edit', 'hot', 'drag'); hint.style.opacity = 1; saveLayout(); SFX.close();
     if (!visiting && dishes.unsupported((at) => ents.some((t) => t.table && inTable(t, at.x, at.z) && Math.abs(t.table.h - at.y) < 0.08))) dishChanged();
     if (!visiting) books.unsupported((at) => ents.some((t) => t.table && inTable(t, at.x, at.z) && Math.abs(t.table.h - at.y) < 0.08));
     bookSync();
@@ -2960,10 +3002,10 @@
     if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
     if (builder.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
+  // klik kiri ditaruh saat dilepas (lihat pointerup utama), supaya seret tetap bisa untuk menoleh
   canvas.addEventListener('pointerdown', (e) => {
-    if (!DDRc.builder.active || !(locked || TOUCH)) return;
-    e.stopImmediatePropagation();
-    if (e.button === 2) DDRc.builder.undo(); else if (e.button === 0) DDRc.builder.click();
+    if (!DDRc.builder.active || e.button !== 2) return;
+    e.stopImmediatePropagation(); DDRc.builder.undo();
   }, true);
   canvas.addEventListener('pointerdown', (e) => {
     if (!builder.active || !(locked || TOUCH)) return;
@@ -3037,6 +3079,10 @@
     karambol: { label: 'Main karambol' },
     ulartangga: { label: 'Main ular tangga' },
     kartu: { label: 'Main kartu warna' },
+    ludo: { label: 'Main ludo' },
+    mahjong: { label: 'Main mahjong' },
+    poker: { label: 'Main poker' },
+    domino: { label: 'Main domino' },
     rcpos: { label: 'Balapan RC / bangun arena' },
     perpus: { label: 'Buka perpustakaan' },
     kalender: { label: 'Buka kalender' },
@@ -3249,13 +3295,13 @@
   }
   const gateMenu = () => { keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); if (window.DDMulti && DDMulti.openGate) DDMulti.openGate(); else SFX.bump(); };
   const useYard = (e) => { if (yard.use(e)) { SFX.click(); bowlHover = null; idleDrawn = false; } };
-  const PARTY_USE = { karambol: 1, ulartangga: 1, kartu: 1, rcpos: 1 };
+  const PARTY_USE = { karambol: 1, ulartangga: 1, kartu: 1, rcpos: 1, ludo: 1, mahjong: 1, poker: 1, domino: 1 };
   const activate = (e) => (e.use === 'dish' ? useDish(e) : e.use === 'book' ? useBook(e) : e.board ? openBoard() : e.yard ? useYard(e) : e.gate ? gateMenu() : e.door ? toggleDoor(e) : e.use === 'tv' ? openTv(e) : e.use === 'catur' ? openChess(e) : e.use === 'biliar' || e.use === 'pingpong' ? openSport(e) : Object.hasOwn(PARTY_USE, e.use) || (e.use === 'kompor' && DDPartyApp.cooking(e)) ? openParty(e) : e.use === 'kolam' ? nature.fish(e) : e.use === 'kebun' ? nature.garden(e) : e.use === 'perpus' ? openLibrary(e) : e.use === 'sholat' ? openSholat(e) : e.use === 'robot' ? openRobot(e) : ['kalender', 'catatan', 'kanban', 'github'].includes(e.use) ? openWall(e) : PLAY[e.use] ? openPlay(e) : e.use ? doUse(e) : fillBowl(e));
   // piano, arcade, jam fokus, stasiun cuaca: [lebar panggung, tinggi pusat, isi]
   const muted = () => SFX.muted;
   const PLAY = {
     piano: [1.7, 1.45, () => window.DDPlay.piano(s3d, { muted })],
-    arcade: [1.6, 1.45, () => window.DDPlay.arcade(s3d, { muted, store })],
+    arcade: [1.6, 1.45, () => window.DDArcade.page(s3d, { muted, store })],
     jamfokus: [1.7, 1.5, () => window.DDPlay.fokus(s3d, { focus })],
     cuaca: [1.7, 1.45, () => window.DDPlay.cuaca(s3d, { weather, sky, looks: window.DDWeather.LOOKS })],
   };
@@ -3359,7 +3405,14 @@
   const gameOpen = () => sportOpen() || partyOpen() || !!(window.DDGames && DDGames.isOpen === true);
   const nature = window.DDNature.create({ T, store, note: (text) => note(text, true), visiting: () => visiting, save: () => saveLayout() });
   DDPartyApp.init({ pantry: nature.pantry, quickCook: (e) => doUse(e), feed: (v, recipe) => serveDish(recipe, recipe === 'jus' ? { hunger: v, thirst: 0.4 } : { hunger: v }) });
-  DDRc.init({ T, scene, player: p, blocked: (x, z) => blocked(x, z, true), canPlace: (x, z) => Math.abs(x) < 25.5 && Math.abs(z) < 26.5 && !inRoom(x, z) && !blocked(x, z, true), note: (text) => note(text, true), visiting: () => visiting, save: (e, c) => { e.c = c; saveLayout(); idleDrawn = false; } });
+  // mode bangun arena memakai kursor bebas seperti katalog furnitur
+  DDRc.init({ T, scene, player: p, blocked: (x, z) => blocked(x, z, true), canPlace: (x, z) => Math.abs(x) < 25.5 && Math.abs(z) < 26.5 && !inRoom(x, z) && !blocked(x, z, true), note: (text) => note(text, true), visiting: () => visiting, save: (e, c) => { e.c = c; saveLayout(); idleDrawn = false; },
+    free: () => { if (document.pointerLockElement) document.exitPointerLock(); },
+    cursor: () => { const pt = mouse.off ? null : planePt(mouse.x, mouse.y, 0); return pt && [pt.x, pt.z]; },
+    icon: (model) => { try { pvInit(); const box = new T.Box3().setFromObject(model); return pvShot(model, box.getCenter(new T.Vector3()), Math.max(box.getSize(new T.Vector3()).length() / 2, 0.1), [0.9, 0.9, 1.3]); } catch (e) { return ''; } } });
+  canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') mouse.off = true; });
+  canvas.addEventListener('pointermove', () => { mouse.off = false; });
+  canvas.addEventListener('wheel', (e) => { if (DDRc.builder.active) DDRc.builder.zoom(e.deltaY); }, { passive: true });
   // kamera meluncur ke kursi pemain selama meja catur dibuka
   const seatPos = new T.Vector3(), seatLook = new T.Vector3(), seatQ = new T.Quaternion(), seatM = new T.Matrix4();
   let seatK = 0;
@@ -4187,7 +4240,7 @@
     taken() { if (cat.carried()) cat.carry(); },
   });
   addEventListener('wheel', (e) => {
-    if (!books.held || mode !== 'free' || editing || pedit || gameOpen() || e.target !== canvas && !locked || Math.abs(e.deltaY) < 1) return;
+    if (!books.held || mode !== 'free' || DDRc.builder.active || editing || pedit || gameOpen() || e.target !== canvas && !locked || Math.abs(e.deltaY) < 1) return;
     const now = performance.now(); if (now - wheelAt < 350) return;
     wheelAt = now; books.flip(Math.sign(e.deltaY));
   }, { passive: true });
@@ -4377,7 +4430,9 @@
       const k = rooms.find((r) => r.id === 'r1');
       d.add.push({ id: 'w0galon', type: 'galon', p: k ? [k.x1 - 0.5, k.z0 + 0.3, 0, 0] : [-2.1, 5.72, Math.PI, 0] });
     }
-    d.v = 17;
+    // versi 18: ruangan tidak lagi terang sendiri, jadi tiap ruangan diberi lampu
+    if (!(d.v >= 18)) window.DDLamps.addDefaults(d.add, rooms);
+    d.v = 18;
     return d;
   }
   function upgradeV10(d) {
@@ -4402,7 +4457,7 @@
     d.v = 10;
   }
   function seedLayout(d) {
-    if (d && d.v >= 17) return { d, fresh: false };
+    if (d && d.v >= 18) return { d, fresh: false };
     return { d: upgradeLayout(seedBase(d)), fresh: true };
   }
   function seedBase(d) {
@@ -4554,8 +4609,8 @@
     // dengan cahaya lingkungan, hemisfer dikurangi dan matahari dikuatkan agar bentuk benda lebih tegas
     if (c.env && !envTex) envTex = makeEnv();
     scene.environment = c.env ? envTex : null;
-    hemi.intensity = c.env ? 0.65 : 1.05;
-    sun.intensity = c.env ? 1.7 : 1.1; sun.color.setHex(c.env ? 0xfff0dc : 0xffffff);
+    hemiBase = c.env ? 0.65 : 1.05; sunBase = c.env ? 1.7 : 1.1;
+    hemi.intensity = hemiBase * ambK; sun.intensity = sunBase * ambK; sun.color.setHex(c.env ? 0xfff0dc : 0xffffff);
     floorMat.roughness = c.env ? 0.55 : 0.85;
     rooms.forEach((r) => { if (r.fm) r.fm.roughness = floorMat.roughness; });
     sun.castShadow = c.shadow > 0;
@@ -4720,8 +4775,15 @@
     // membaca buku: ruangan tidak digambar, hanya buku (itu pun bila berubah)
     // kanvas baru saja dipakai kamera HP: halaman layar penuh harus digambar ulang
     if (books.reading) { if (phoneDue) { shootPhone(false); books.repaint(); } books.frame(dt); return; }
+    // ruangan tanpa lampu gelap; saat mengedit tetap terlihat supaya lampunya bisa dipasang
+    const indoor = indoors();
+    const amb = window.DDLamps.ambient(indoor, editing || (indoor && window.DDLamps.lit(roomAt(camera.position.x, camera.position.z), ents.filter((e) => e.g.userData.lamp && !e.ghost).map((e) => e.g.position))));
+    if (amb.light !== ambK) {
+      ambK = Math.abs(amb.light - ambK) < 0.01 ? amb.light : ambK + (amb.light - ambK) * Math.min(1, dt * 4);
+      hemi.intensity = hemiBase * ambK; sun.intensity = sunBase * ambK; idleDrawn = false;
+    }
     // Mode Fokus: lampu meredup pelan
-    const exposure = focus.dimmed ? 0.7 : inL && lMode === 'bioskop' && videoTex ? 0.75 : 1.3, gap = exposure - renderer.toneMappingExposure;
+    const exposure = Math.min(amb.exposure, focus.dimmed ? 0.7 : inL && lMode === 'bioskop' && videoTex ? 0.75 : 1.3), gap = exposure - renderer.toneMappingExposure;
     if (gap) { renderer.toneMappingExposure = Math.abs(gap) < 0.01 ? exposure : renderer.toneMappingExposure + gap * Math.min(1, dt * 2); idleDrawn = false; }
     // panel terbuka menutupi ruangan: gambar sekali saja lalu istirahat
     if (mode === 'open' && idleDrawn && !camDue && !phoneDue && !(activeCustom && panels()[activeCustom].live)) return;
@@ -4733,8 +4795,8 @@
     }
     if (editing && p.sit) standUp();
     if (p.sit) { const k = Math.min(1, dt * 6); p.x += (p.sit.tx - p.x) * k; p.z += (p.sit.tz - p.z) * k; }
-    if (mode === 'free' && !p.sit && pact) { p.vx = p.vz = 0; }
-    if (mode === 'free' && !p.sit && !pact) {
+    if (mode === 'free' && !p.sit && (pact || DDRc.builder.active)) { p.vx = p.vz = 0; }
+    if (mode === 'free' && !p.sit && !pact && !DDRc.builder.active) {
       let f = 0, r = 0;
       if (keys.has('w') || keys.has('arrowup')) f += 1; if (keys.has('s') || keys.has('arrowdown')) f -= 1;
       if (keys.has('d')) r += 1; if (keys.has('a')) r -= 1;
@@ -4767,11 +4829,13 @@
     if (p.up) { const s = p.x > 100 ? null : window.DDBuild.stairStep(p.up, p.x, p.z, p.x, p.z, rooms); if (s) p.uy = s.y; else p.up = null; }
     p.fy += ((p.up ? p.uy : floorAt(p.sit ? p.sit.tx : p.x, p.sit ? p.sit.tz : p.z)) - p.fy) * Math.min(1, dt * 8);
     if (photo.active && (mode !== 'busy' || gameOpen())) photo.exit();
-    { const fov = photo.active ? photo.fov : gameOpen() ? 50 : zoom && mode === 'free' && !pedit ? ZOOM_FOV : FOV; if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); idleDrawn = false; } }
+    { const fov = photo.active ? photo.fov : gameOpen() ? 50 : zoom && mode === 'free' && !pedit && !DDRc.builder.active ? ZOOM_FOV : FOV; if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); idleDrawn = false; } }
     camera.position.set(p.x, p.fy + p.ey + (p.sit ? 0 : Math.sin(p.bob * 2) * 0.022), p.z);
     camera.rotation.set(p.pitch, p.yaw, 0, 'YXZ'); camera.updateMatrixWorld();
     actCam(dt); seatCam(dt);
-    heldG.visible = !!dishes.held && mode === 'free' && !pact && !editing && !pedit && !photo.active && !gameOpen() && !books.held;
+    const fly = DDRc.builder.fly(dt, keys);
+    if (fly) { camera.position.fromArray(fly.pos); camera.lookAt(...fly.look); camera.updateMatrixWorld(); }
+    heldG.visible = !!dishes.held && mode === 'free' && !pact && !editing && !pedit && !photo.active && !gameOpen() && !books.held && !fly;
     // animasi daun pintu (berayun halus ke status buka/tutup)
     const animDoor = (e) => {
       const lv = e.g.userData.leaves, D = window.DDDoors; if (!lv) return;
@@ -4781,7 +4845,7 @@
     };
     ents.forEach((e) => { if (e.door) animDoor(e); }); linkDoors.forEach(animDoor);
     // atap disembunyikan saat kamera di dalam rumah, supaya tepi/garis atap tak pernah mengintip dari dalam
-    { const hide = !p.up && inRoom(camera.position.x, camera.position.z); if (roofs.length && roofs[0].visible === hide) { roofs.forEach((o) => { o.visible = !hide; }); idleDrawn = false; } }
+    { const hide = !p.up && !fly && inRoom(camera.position.x, camera.position.z); if (roofs.length && roofs[0].visible === hide) { roofs.forEach((o) => { o.visible = !hide; }); idleDrawn = false; } }
     if (pcat) {
       if (inL) stopPlayerEdit(); else { catCam(); body.visible = false; idleDrawn = false; }
     } else if (pedit) {
@@ -4803,7 +4867,7 @@
     if (builder.update(dt, p.x < 100 && yard ? yard.rainLevel : 0)) idleDrawn = false;
     if (delivery.update(dt)) idleDrawn = false;
     if (editing && selEnt) selBox.setFromObject(selEnt.g);
-    const wantLock = !TOUCH && mode === 'free' && !editing && !pedit && !catNaming() && !tvOpen() && !gameOpen() && !wall.isOpen;
+    const wantLock = !TOUCH && mode === 'free' && !editing && !pedit && !catNaming() && !tvOpen() && !gameOpen() && !wall.isOpen && !DDRc.builder.active;
     if (wantLock && !wasFree) lockTries = 12;
     if (wantLock && !locked && lockTries > 0 && now - lockAt > 250) { lockAt = now; lockTries--; tryLock(); }
     if (!wantLock || locked) lockTries = 0;

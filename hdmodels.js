@@ -643,9 +643,11 @@
     }
   }
   const tableDeco = (k, g) => { const b = bounds(k.T, g); refine(k, g); corners(k, g, b); };
+  // meja dengan benda tinggi di atasnya: sudutnya dipasang setinggi daun meja, bukan puncak model
+  const deskDeco = (y) => (k, g) => { const b = bounds(k.T, g); b.max.y = y; refine(k, g); corners(k, g, b); };
 
   const DECOR = {
-    catur: tableDeco, karambol: tableDeco, ulartangga: tableDeco, kartu: tableDeco,
+    catur: tableDeco, karambol: tableDeco, ulartangga: tableDeco, kartu: tableDeco, ludo: deskDeco(0.534), mahjong: deskDeco(0.749), poker: deskDeco(0.739), domino: deskDeco(0.749),
     biliar(k, g) {
       const b = bounds(k.T, g); refine(k, g); corners(k, g, b);
       const pearl = k.M(0xf4f1e6, 0.2, 0.3), y = b.max.y - 0.004;
@@ -691,6 +693,19 @@
       for (const x of [-0.65, 0.65]) k.tube(g, rope, [[x, 0.28, -0.42], [x, 0.26, 0], [x, 0.28, 0.42]], 0.006);
       for (let i = 0; i < 26; i++) k.add(new k.T.DodecahedronGeometry(0.018 + rnd() * 0.014, 0), pebble, (rnd() - 0.5) * 1.35, 0.012, (i % 2 ? 1 : -1) * (0.45 + rnd() * 0.04), g);
       k.rb(g, w, 0.14, 0.09, 0.015, 0.48, 0.3, 0.44, 0.004); k.rb(g, w, 0.022, 0.26, 0.012, 0.48, 0.13, 0.433, 0.003);
+    },
+    lampuplafon(k, g) {
+      const head = g.getObjectByName('head') || g, ch = k.chrome();
+      k.torus(head, ch, 0.34, 0.012, 0, -0.42, 0, true);
+      k.torus(head, k.brass(), 0.14, 0.01, 0, -0.26, 0, true);
+      k.torus(head, ch, 0.1, 0.008, 0, -0.04, 0, true);
+    },
+    lampulantai(k, g) {
+      const br = k.brass();
+      k.torus(g, br, 0.19, 0.01, 0, 0.04, 0, true);
+      k.torus(g, br, 0.22, 0.008, 0, 1.45, 0, true);
+      k.torus(g, br, 0.14, 0.008, 0, 1.75, 0, true);
+      k.sph(g, br, 0.025, 0, 1.78, 0, 16, 12);
     },
     rcpos(k, g) {
       const b = bounds(k.T, g), ch = k.chrome();

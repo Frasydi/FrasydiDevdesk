@@ -202,7 +202,7 @@
   }
 
   /* ---------- keadaan & jaringan ---------- */
-  const TYPES = { karambol: 'karambol', ulartangga: 'ular', kartu: 'kartu', rcpos: 'rc' };
+  const TYPES = { karambol: 'karambol', ulartangga: 'ular', kartu: 'kartu', rcpos: 'rc', ludo: 'ludo', mahjong: 'mahjong', poker: 'poker', domino: 'domino' };
   const own = new Map(), theirs = new Map(), ctx = new Map();
   const M = () => window.DDMulti;
   let me = null, env = { pantry: null, quickCook: null, feed() {} };
@@ -399,6 +399,8 @@
   function pointer(type, ray) {
     // masak: klik di mana saja pada dapur dihitung sebagai satu ketukan
     if (openId && openType === 'masak' && type === 'down') { act({ a: 'tap' }); return; }
+    const def = openId && GAMES[openType];
+    if (def && def.pointer) { def.pointer(type, ray, openEnt, current(), mySeat(current()), act); return; }
     if (!openId || openType !== 'karambol') return;
     const T = window.THREE, g = openEnt.g, t = current(), s = t.s, seat = mySeat(t);
     if (seat < 0) return;
@@ -410,7 +412,7 @@
   }
   const TYPING = /^(INPUT|SELECT|TEXTAREA)$/;
   const STEER = ['a', 'd', 'w', 's', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'];
-  const SPACE = { ular: 'roll', masak: 'tap', rc: 'start' };
+  const SPACE = { ular: 'roll', ludo: 'roll', masak: 'tap', rc: 'go' };
   addEventListener('keydown', (e) => {
     if (!openId || TYPING.test(document.activeElement.tagName)) return;
     const k = e.key.toLowerCase();
@@ -637,7 +639,7 @@
 
   window.DDPartyApp = {
     init(next) { env = { ...env, ...next }; },
-    buildCarrom, buildLadder, buildCards, part, box, dyn,
+    buildCarrom, buildLadder, buildCards, part, box, dyn, canvasMap, face, pips,
     open, close, view, pointer, update, rtc, joined, add, leave, cooking,
     get isOpen() { return !!openId; },
   };

@@ -287,6 +287,7 @@ body:not(.flat) #panel{--acc:var(--fx);--acc2:var(--fx)}
 .buildbar .bb-title{font-size:13px;color:#7dd3fc}.buildbar .bb-head{color:#7dd3fc;border-top:1px solid #2a3040;padding-top:6px}
 .buildbar .bb-status{color:#fde68a;min-height:30px}
 .buildbar .bb-row{justify-content:space-between;gap:8px}.buildbar .bb-row>span{flex:1}.buildbar .bb-row input[type=range]{width:100px}
+.editbar.rcbar{width:292px}body:has(>.rcbar.on) #gl{cursor:crosshair}
 .editbar label{display:inline-flex;align-items:center;gap:4px;color:var(--mut)}
 .editbar select{background:#161923;color:#fff;border:1px solid #2a3040;border-radius:6px;padding:4px 6px;font-size:12px}
 .editbar input[type=color]{width:30px;height:24px;padding:0;border:1px solid #2a3040;border-radius:6px;background:none;cursor:pointer}
@@ -325,6 +326,22 @@ body:has(#mp-tgt.on) .needs{top:116px}
 .pt-hand{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px}
 .ch-card .pt-card{display:flex;align-items:center;justify-content:center;width:38px;height:54px;padding:0;border:2px solid #f8fafc;border-radius:7px;color:#fff;font:800 17px system-ui,sans-serif}
 .ch-card .pt-big{padding:12px;font-size:15px;font-weight:700}
+.ch-card .mj-tile{width:42px;height:56px;border-width:1px;border-radius:5px;overflow:hidden;background:#f5f0e1}
+.mj-tile canvas{width:100%;height:100%}
+.ch-card .mj-show:disabled{opacity:1}
+.ch-card .mj-drawn{border:2px solid #facc15;margin-left:8px}
+.ch-card .dm-tile{width:38px;height:76px}
+.dm-col{display:flex;flex-direction:column;align-items:center;gap:3px;border:2px solid transparent;border-radius:8px;opacity:.6}
+.dm-col.dm-ok{border-color:#facc15;opacity:1}
+.dm-sides{display:flex;gap:3px}
+.ch-card .dm-sides button{padding:2px 6px}
+.ch-card .rc-item{display:flex;align-items:center;gap:10px;text-align:left}
+.rc-item svg{flex:none}
+.rc-item span,.rc-item small{display:block}
+.rc-item small{font-size:11px;font-weight:400;opacity:.8}
+.rc-item.rc-new svg{animation:rc-pop .45s ease-out}
+@keyframes rc-pop{0%{transform:scale(.2) rotate(-40deg)}70%{transform:scale(1.2) rotate(6deg)}100%{transform:none}}
+.rc-mini{display:inline-block;vertical-align:middle;margin-right:6px;line-height:0}
 .ch-card .pt-new{animation:pt-draw .45s ease-out}
 .ch-card .pt-drop{animation:pt-drop .4s ease-out}
 @keyframes pt-draw{from{transform:translateY(-70px) rotate(-18deg);opacity:0}}
