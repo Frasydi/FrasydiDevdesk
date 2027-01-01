@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Frasydi Desk",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "Toolkit developer: network observatory, endpoint explorer, response diff, replay lab, profiler, DOM history, error history, state watcher, nav map, security audit, recorder, chaos lab.",
   "minimum_chrome_version": "116",
   "permissions": ["debugger", "storage", "unlimitedStorage", "tabs", "scripting", "cookies", "declarativeNetRequest", "offscreen", "identity"],
