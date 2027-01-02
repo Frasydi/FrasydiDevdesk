@@ -642,5 +642,7 @@
     buildCarrom, buildLadder, buildCards, part, box, dyn, canvasMap, face, pips,
     open, close, view, pointer, update, rtc, joined, add, leave, cooking,
     get isOpen() { return !!openId; },
+    // duduk di balapan RC (bukan penonton): avatarnya memegang remote
+    get driving() { return !!openId && openType === 'rc' && mySeat(current()) >= 0; },
   };
 })();

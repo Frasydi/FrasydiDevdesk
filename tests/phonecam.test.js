@@ -33,6 +33,19 @@ test('HP tampil di tangan sesuai pemakaian, pindah ke lengan baru, dan disembuny
   assert.strictEqual(store.phone.visible, false);
 });
 
+test('remote balap dipegang dua tangan di tengah badan dan disimpan lagi sesudahnya', () => {
+  const T = require('../lib/three.min.js');
+  const body = new T.Group(), arms = [-1, 1].map((s) => { const a = new T.Group(); a.position.set(s * 0.2, 1.4, 0); body.add(a); return a; });
+  const store = {}, parts = { head: new T.Group(), arms };
+  C.holdPhone(T, store, parts, 'rc');
+  assert.ok(store.rc.visible && store.rc.parent === body);
+  assert.ok(arms.every((a) => a.rotation.x > 0));
+  assert.strictEqual(store.rc.position.x, 0);
+  assert.ok(store.rc.position.z < 0 && store.rc.position.y < 1.4, 'di depan badan, di bawah bahu');
+  C.holdPhone(T, store, parts, '');
+  assert.strictEqual(store.rc.visible, false);
+});
+
 test('suara TV tersambung ke rekaman, mengikuti volume, dan diputus saat TV mati', () => {
   const links = [];
   const node = () => ({ connect(to) { links.push([this, to]); }, disconnect() { this.off = true; } });

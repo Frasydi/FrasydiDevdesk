@@ -288,6 +288,9 @@ body:not(.flat) #panel{--acc:var(--fx);--acc2:var(--fx)}
 .buildbar .bb-status{color:#fde68a;min-height:30px}
 .buildbar .bb-row{justify-content:space-between;gap:8px}.buildbar .bb-row>span{flex:1}.buildbar .bb-row input[type=range]{width:100px}
 .editbar.rcbar{width:292px}body:has(>.rcbar.on) #gl{cursor:crosshair}
+/* tombol mic digeser ke samping panel bangun supaya tidak menutupinya */
+body:has(>.buildbar.on) :is(#mp-mic,#mp-tgt){left:290px}body:has(>.rcbar.on) :is(#mp-mic,#mp-tgt){left:312px}
+.rcmap{position:fixed;left:12px;bottom:36px;z-index:29;display:none;width:200px;height:200px;border-radius:14px;background:rgba(10,12,20,.78);border:1px solid #38bdf8;pointer-events:none}.rcmap.on{display:block}body.flat .rcmap,body:has(>.rcbar.on) .rcmap{display:none}
 .editbar label{display:inline-flex;align-items:center;gap:4px;color:var(--mut)}
 .editbar select{background:#161923;color:#fff;border:1px solid #2a3040;border-radius:6px;padding:4px 6px;font-size:12px}
 .editbar input[type=color]{width:30px;height:24px;padding:0;border:1px solid #2a3040;border-radius:6px;background:none;cursor:pointer}

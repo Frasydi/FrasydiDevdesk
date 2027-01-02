@@ -78,7 +78,8 @@
         const [x, z] = toWorld(q, u, v), k = 0.75 + noise(x * 2.3, z * 2.3) * 0.35 + (noise(x * 11, z * 11) - 0.5) * 0.3;
         return [Math.min(255, 118 * k), Math.min(255, 84 * k), Math.min(255, 54 * k), 255 * cover(q, x, z)];
       });
-      flat(plane(q[2] * 2.4, q[3] * 2.4), new T.MeshStandardMaterial({ map: tex(data, 128, 128, true), normalMap: grainMap, roughness: 0.95, ...over(1) }), q[0], -0.03, q[1], 1);
+      // renderOrder negatif: permukaan tanah digambar sebelum benda tembus pandang di atasnya (mis. blueprint arena)
+      flat(plane(q[2] * 2.4, q[3] * 2.4), new T.MeshStandardMaterial({ map: tex(data, 128, 128, true), normalMap: grainMap, roughness: 0.95, ...over(1) }), q[0], -0.03, q[1], -4);
     });
 
     /* jejak kaki: kolam mesh berputar, yang tertua dipakai lagi */
@@ -88,7 +89,7 @@
     const prints = Array.from({ length: PRINTS }, () => {
       const mat = new T.MeshStandardMaterial({ color: 0x4a3322, normalMap: soleN, normalScale: new T.Vector2(1.5, 1.5), alphaMap: soleA, roughness: 0.8, ...over(2) });
       mat.userData.hdSkip = true;
-      const mesh = flat(soleG, mat, 0, -0.024, 0, 2); mesh.visible = false;
+      const mesh = flat(soleG, mat, 0, -0.024, 0, -3); mesh.visible = false;
       return { mesh, age: 0 };
     });
 
@@ -97,12 +98,12 @@
       const data = pixels(64, 64, (u, v) => { const [x, z] = toWorld(q, u, v), a = 255 * cover(q, x, z); return [a, a, a, 255]; });
       const mat = new T.MeshStandardMaterial({ color: 0x2b3a44, roughness: 0.04, metalness: 0.65, envMapIntensity: 1.8, alphaMap: tex(data, 64, 64), opacity: 0, ...over(3) });
       mat.userData.hdSkip = true;
-      const mesh = flat(plane(q[2] * 2.4, q[3] * 2.4), mat, q[0], q[4], q[1], 3); mesh.visible = false;
+      const mesh = flat(plane(q[2] * 2.4, q[3] * 2.4), mat, q[0], q[4], q[1], -2); mesh.visible = false;
       return { q, mesh };
     });
     const ringG = new T.RingGeometry(0.86, 1, 20).rotateX(-Math.PI / 2);
     const rings = Array.from({ length: 28 }, () => {
-      const mesh = flat(ringG, new T.MeshBasicMaterial({ color: 0xcfe0f2, opacity: 0, ...over(4) }), 0, 0, 0, 4); mesh.visible = false;
+      const mesh = flat(ringG, new T.MeshBasicMaterial({ color: 0xcfe0f2, opacity: 0, ...over(4) }), 0, 0, 0, -1); mesh.visible = false;
       return { mesh, t: 1, size: 0 };
     });
 

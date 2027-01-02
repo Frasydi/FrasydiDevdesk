@@ -10,6 +10,7 @@
     kuliah: { h: 5.2, poly: [[-5, -5], [5, -5], [7.5, 1.5], ...arcBack, [-7.5, 1.5]], plants: [[-4.6, -4.4], [4.6, -4.4], [-6, 2.8], [6, 2.8]] },
   };
   // bioskop: bentuk & undakan sama dengan kuliah (kursinya sama di server)
+  ROOMS.aula = { h: 10, poly: [[-23, -23], [23, -23], [23, 23], [-23, 23]], plants: [] };
   ROOMS.bioskop = { ...ROOMS.kuliah, plants: [[-6, 2.8], [6, 2.8]] };
   const tiered = (mode) => mode === 'kuliah' || mode === 'bioskop';
 

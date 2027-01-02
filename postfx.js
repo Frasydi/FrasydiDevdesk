@@ -103,6 +103,36 @@ void main(){
   gl_FragColor = vec4(sum / float(BLUR_SAMPLES), 1.0);
 }`;
 
+  // jarak fokus (1x1): benda di tengah layar, berpindah halus lewat alpha blending
+  const FOCUS = `
+uniform sampler2D tDepth; uniform vec2 clip; uniform float ease;
+float dist(vec2 uv){ return -clip.x * clip.y / ((clip.y - clip.x) * texture2D(tDepth, uv).x - clip.y); }
+void main(){
+  float f = min(dist(vec2(0.5)), min(min(dist(vec2(0.47, 0.5)), dist(vec2(0.53, 0.5))), min(dist(vec2(0.5, 0.46)), dist(vec2(0.5, 0.54)))));
+  gl_FragColor = vec4(min(f, 100.0), 0.0, 0.0, ease);
+}`;
+
+  // depth of field tipis: hanya latar jauh di belakang benda dekat yang diburamkan. Dekat & sedang tetap tajam
+  const DOF = `
+uniform sampler2D tMap; uniform sampler2D tDepth; uniform sampler2D tFocus; uniform vec2 clip; uniform vec2 radius; varying vec2 vUv;
+float coc(vec2 uv, float f){
+  float z = -clip.x * clip.y / ((clip.y - clip.x) * texture2D(tDepth, uv).x - clip.y);
+  return smoothstep(f * 1.8 + 1.5, f * 4.0 + 8.0, z) * (1.0 - smoothstep(6.0, 12.0, f));
+}
+void main(){
+  vec3 base = texture2D(tMap, vUv).rgb;
+  float f = texture2D(tFocus, vec2(0.5)).r, c = coc(vUv, f);
+  if (c < 0.02) { gl_FragColor = vec4(base, 1.0); return; }
+  vec3 sum = base; float w = 1.0;
+  for (int i = 0; i < 24; i++) {
+    float a = float(i) * 2.399963, k = sqrt((float(i) + 0.5) / 24.0) * c;
+    vec2 uv = vUv + vec2(cos(a), sin(a)) * radius * k;
+    float s = coc(uv, f); // sampel tajam (benda depan) tidak ikut merembes ke latar
+    sum += texture2D(tMap, uv).rgb * s; w += s;
+  }
+  gl_FragColor = vec4(sum / w, 1.0);
+}`;
+
   const COMPOSITE = `
 uniform sampler2D tScene; uniform sampler2D tAO; uniform sampler2D tBloom; uniform sampler2D tRays; uniform sampler2D tDepth; uniform vec2 texel;
 uniform float aoAmt; uniform float bloomAmt; uniform float grade; uniform float vignette; uniform float sharpen;
@@ -178,8 +208,8 @@ void main(){
   gl_FragColor = vec4(lb < lo || lb > hi ? a : b, 1.0);
 }`;
 
-  const SHADERS = { VERT, AO, BLUR, DOWN, UP, RAYS, MBLUR, COMPOSITE, FXAA };
-  const needsPost = (cfg) => cfg.aa !== 'off' || cfg.ao > 0 || cfg.bloom > 0 || cfg.grade || cfg.vignette || cfg.sharpen || cfg.rays > 0 || cfg.blur > 0;
+  const SHADERS = { VERT, AO, BLUR, DOWN, UP, RAYS, MBLUR, FOCUS, DOF, COMPOSITE, FXAA };
+  const needsPost = (cfg) => cfg.aa !== 'off' || cfg.ao > 0 || cfg.bloom > 0 || cfg.grade || cfg.vignette || cfg.sharpen || cfg.rays > 0 || cfg.blur > 0 || cfg.dof > 0;
 
   /* transisi dalam ↔ luar rumah: arah, warna, dan kekuatan cahaya volumetrik berpindah halus,
      tidak melompat saat kamera melewati pintu. Di dalam rumah berkas & kabutnya lebih lembut. */
@@ -228,17 +258,20 @@ void main(){
     const aoPass = {};
     const aoMat = (samples) => aoPass[samples] || (aoPass[samples] = pass(AO, { tDepth: null, texel: new T.Vector2(), proj: new T.Vector2(), clip: new T.Vector2(), radius: 0.55 }, { defines: { SAMPLES: samples } }));
 
-    let cfg = null, sceneRT = null, ldrRT = null, aoRT = [], mips = [], rayRT = null, mbRT = null, key = '', broken = false;
+    const focusMat = pass(FOCUS, { tDepth: null, clip: new T.Vector2(), ease: 1 }, { transparent: true });
+    const dofMat = pass(DOF, { tMap: null, tDepth: null, tFocus: null, clip: new T.Vector2(), radius: new T.Vector2() });
+    let cfg = null, sceneRT = null, ldrRT = null, aoRT = [], mips = [], rayRT = null, mbRT = null, dofRT = null, focusRT = null, key = '', broken = false;
+    let dofOn = true, focused = false, focusAt = 0;
     const rt = (w, h, extra) => new T.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: T.HalfFloatType, depthBuffer: false, ...extra });
     function free() {
-      for (const t of [sceneRT, ldrRT, rayRT, mbRT, ...aoRT, ...mips]) if (t) { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); }
-      sceneRT = ldrRT = rayRT = mbRT = null; aoRT = []; mips = []; key = ''; havePrev = false;
+      for (const t of [sceneRT, ldrRT, rayRT, mbRT, dofRT, focusRT, ...aoRT, ...mips]) if (t) { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); }
+      sceneRT = ldrRT = rayRT = mbRT = dofRT = focusRT = null; aoRT = []; mips = []; key = ''; havePrev = focused = false;
     }
     function ensure(fixed) {
       if (fixed) size.set(fixed[0], fixed[1]); else renderer.getDrawingBufferSize(size);
       const w = size.x, h = size.y, samples = cfg.aa === 'msaa4' ? 4 : cfg.aa === 'msaa2' ? 2 : 0;
-      const needDepth = cfg.ao > 0 || cfg.rays > 0 || cfg.blur > 0;
-      const next = [w, h, samples, cfg.ao > 0, cfg.bloom > 0, cfg.aa === 'fxaa', needDepth, cfg.rays > 0, cfg.blur > 0].join();
+      const needDepth = cfg.ao > 0 || cfg.rays > 0 || cfg.blur > 0 || cfg.dof > 0;
+      const next = [w, h, samples, cfg.ao > 0, cfg.bloom > 0, cfg.aa === 'fxaa', needDepth, cfg.rays > 0, cfg.blur > 0, cfg.dof > 0].join();
       if (next === key) return;
       free(); key = next;
       sceneRT = rt(w, h, { depthBuffer: true, samples });
@@ -248,6 +281,7 @@ void main(){
       if (cfg.ao > 0) aoRT = [rt(w >> 1, h >> 1), rt(w >> 1, h >> 1)];
       if (cfg.rays > 0) rayRT = rt(w >> 1, h >> 1);
       if (cfg.blur > 0) mbRT = rt(w, h);
+      if (cfg.dof > 0) { dofRT = rt(w, h); focusRT = rt(1, 1); }
       if (cfg.bloom > 0) for (let i = 1; i <= 5; i++) mips.push(rt(w >> i, h >> i));
       if (cfg.aa === 'fxaa') ldrRT = rt(w, h, { type: T.UnsignedByteType });
     }
@@ -310,6 +344,18 @@ void main(){
         prevVP.copy(vp); prevAt = now; havePrev = true;
       }
 
+      if (cfg.dof > 0 && dofOn) {
+        const fu = focusMat.uniforms;
+        fu.tDepth.value = sceneRT.depthTexture; fu.clip.value.set(camera.near, camera.far);
+        fu.ease.value = focused ? 1 - Math.exp(-Math.min(0.1, now - focusAt) * 6) : 1;
+        renderer.autoClear = false; draw(focusMat, focusRT); renderer.autoClear = auto;
+        focused = true; focusAt = now;
+        const du = dofMat.uniforms, r = cfg.dof > 1 ? 0.009 : 0.006;
+        du.tMap.value = sceneTex; du.tDepth.value = sceneRT.depthTexture; du.tFocus.value = focusRT.texture;
+        du.clip.value.set(camera.near, camera.far); du.radius.value.set(r * sceneRT.height / sceneRT.width, r);
+        draw(dofMat, dofRT); sceneTex = dofRT.texture;
+      }
+
       if (cfg.rays > 0) {
         const m = raysMat(cfg.rays > 1 ? 56 : 32), ru = m.uniforms;
         ru.tScene.value = sceneRT.texture; ru.tDepth.value = sceneRT.depthTexture; ru.light.value.set(lp.x * 0.5 + 0.5, lp.y * 0.5 + 0.5);
@@ -335,6 +381,8 @@ void main(){
     return {
       render,
       release: free,
+      // dimatikan saat mengedit ruangan/karakter: semuanya harus tajam
+      setDof(on) { if (!on) focused = false; dofOn = !!on; },
       configure(next) { cfg = next; if (!needsPost(cfg)) free(); },
       setLight(dir, color, amount = 1) { lightDir.copy(dir).normalize(); if (color) lightCol.copy(color); lightAmt = amount; },
       // shader gagal dikompilasi di GPU ini: kembali ke render langsung

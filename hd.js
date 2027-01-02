@@ -52,8 +52,30 @@ float hdN1 = 0.5, hdN2 = 0.5, hdH = 0.0, hdL1 = 0.0, hdL2 = 0.0;
   hdH = (hdN1 - 0.5) * 0.0012 * hdL1 * smoothstep(0.75, 0.95, roughness);
 }`;
 
+  // bump mapping permukaan bangunan (material.userData.hdBump): nat ubin, relief dari tekstur, atau butiran plester.
+  // Hanya normal yang berubah, warna tetap
+  const BUMP_CODE = `
+#if defined(HD_TILE) && defined(USE_MAP)
+{
+  vec2 hdG = abs(fract(vMapUv * 2.0) - 0.5) * 2.0, hdGw = fwidth(vMapUv * 2.0) * 2.0;
+  vec2 hdGr = vec2(smoothstep(0.965 - hdGw.x, 1.0, hdG.x), smoothstep(0.965 - hdGw.y, 1.0, hdG.y));
+  hdH -= max(hdGr.x, hdGr.y) * 0.004 * (1.0 - smoothstep(0.03, 0.12, max(hdGw.x, hdGw.y)));
+}
+#endif
+#if defined(HD_RELIEF) && defined(USE_MAP)
+hdH += dot(texture2D(map, vMapUv).rgb, vec3(0.333)) * 0.012 * hdL2;
+#endif
+#ifdef HD_PLASTER
+hdH += (hdFbm(vHdP * 26.0) - 0.5) * 0.004 * (1.0 - smoothstep(0.3, 0.9, length(fwidth(vHdP)) * 26.0));
+#endif`;
+
+  // variasi kilap: halus untuk benda licin, sedikit lebih luas untuk lantai & dinding
   const ROUGH_CODE = `
-roughnessFactor = clamp(roughnessFactor + (hdN2 - 0.5) * 0.08 * hdL2 * smoothstep(0.1, 0.35, roughnessFactor), 0.04, 1.0);`;
+roughnessFactor = clamp(roughnessFactor + (hdN2 - 0.5) * 0.08 * hdL2 * smoothstep(0.1, 0.35, roughnessFactor), 0.04, 1.0);
+#if defined(HD_TILE) || defined(HD_RELIEF) || defined(HD_PLASTER)
+roughnessFactor = clamp(roughnessFactor + (hdFbm(vHdP * 1.4) - 0.5) * 0.14, 0.04, 1.0);
+#endif`;
+  const BUMPS = { tile: 't', relief: 'r', plaster: 'p' };
 
   // bump tanpa UV (Mikkelsen): tinggi permukaan dari noise diubah menjadi normal lewat turunan layar
   const NORMAL_CODE = `
@@ -207,21 +229,22 @@ void main(){
       sss: state.sss && !!m.userData.sss,
       floor: state.reflect > 0 && !!m.userData.hdFloor,
       oct: state.mat >= 2 ? 3 : 2,
+      bump: state.mat > 0 && BUMPS[m.userData.hdBump] ? m.userData.hdBump : null,
     });
     // material yang punya onBeforeCompile sendiri dibiarkan apa adanya
     const own = (m) => Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile');
-    const keyOf = (m) => { if (own(m)) return orig.key.call(m); const f = flagsOf(m); return f.skip ? 'hdx' : 'hd' + f.oct + (f.sss ? 's' : '') + (f.floor ? 'f' : ''); };
+    const keyOf = (m) => { if (own(m)) return orig.key.call(m); const f = flagsOf(m); return f.skip ? 'hdx' : 'hd' + f.oct + (f.sss ? 's' : '') + (f.floor ? 'f' : '') + (f.bump ? BUMPS[f.bump] : ''); };
     function hook(shader) {
       const f = flagsOf(this);
       if (f.skip) return;
-      const head = '#define HD_OCT ' + f.oct + '\n' + (f.sss ? '#define HD_SSS\n' : '') + (f.floor ? '#define HD_FLOOR\n' : '');
+      const head = '#define HD_OCT ' + f.oct + '\n' + (f.sss ? '#define HD_SSS\n' : '') + (f.floor ? '#define HD_FLOOR\n' : '') + (f.bump ? '#define HD_' + f.bump.toUpperCase() + '\n' : '');
       shader.uniforms.hdTM = U.reflTM; shader.uniforms.hdRefl = U.reflMap; shader.uniforms.hdReflAmt = U.reflAmt;
       shader.vertexShader = head + shader.vertexShader
         .replace('#include <common>', '#include <common>\n' + VERT_PARS)
         .replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_CODE);
       let fs = head + shader.fragmentShader
         .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
-        .replace('#include <color_fragment>', '#include <color_fragment>\n' + COLOR_CODE)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + COLOR_CODE + BUMP_CODE)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + ROUGH_CODE)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + NORMAL_CODE)
         .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO_CODE)
@@ -371,7 +394,7 @@ void main(){
     };
   }
 
-  const api = { create, skyColor, skyPixels, reflection, particles, NOISE, PARTS: { VERT_PARS, VERT_CODE, FRAG_PARS, COLOR_CODE, ROUGH_CODE, NORMAL_CODE, AO_CODE, FLOOR_CODE, SSS_TERM, RE_DIRECT, PART_V, PART_F } };
+  const api = { create, skyColor, skyPixels, reflection, particles, NOISE, PARTS: { VERT_PARS, VERT_CODE, FRAG_PARS, COLOR_CODE, BUMP_CODE, ROUGH_CODE, NORMAL_CODE, AO_CODE, FLOOR_CODE, SSS_TERM, RE_DIRECT, PART_V, PART_F } };
   if (typeof window !== 'undefined') window.DDHd = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

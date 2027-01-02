@@ -46,6 +46,11 @@ test('hdgeo: hanya aktif bila gaya tersimpan HD', () => {
   assert.strictEqual(Geo.wanted({ getItem: () => null }), false);
 });
 
+test('scene: animasi aksi perabot & kamera duduk dijalankan tiap frame', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scene.js'), 'utf8');
+  assert.match(src, /^\s+actCam\(dt\); seatCam\(dt\);/m);
+});
+
 test('setiap perabot di katalog punya model HD', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'scene.js'), 'utf8');
   const literal = src.slice(src.indexOf('const FURN = {'), src.indexOf('function makeBowl'));

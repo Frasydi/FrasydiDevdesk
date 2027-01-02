@@ -9,10 +9,10 @@
     ultra: { res: 1.25, adaptive: true, fps: 0, aa: 'msaa4', shadow: 4096, ao: 2, bloom: 2, env: true, grade: true, vignette: true, sharpen: true, mirror: 'high', lights: 8, aniso: 16 },
   };
   const HD = {
-    low: { hdMat: 1, hdSky: true, hdSoft: false, hdReflect: 0, hdParticles: false, hdSss: false, hdRays: 0, hdBlur: 0 },
-    medium: { hdMat: 1, hdSky: true, hdSoft: true, hdReflect: 0, hdParticles: true, hdSss: true, hdRays: 0, hdBlur: 0 },
-    high: { hdMat: 2, hdSky: true, hdSoft: true, hdReflect: 1, hdParticles: true, hdSss: true, hdRays: 1, hdBlur: 1 },
-    ultra: { hdMat: 2, hdSky: true, hdSoft: true, hdReflect: 2, hdParticles: true, hdSss: true, hdRays: 2, hdBlur: 2 },
+    low: { hdMat: 1, hdSky: true, hdSoft: false, hdReflect: 0, hdParticles: false, hdSss: false, hdRays: 0, hdBlur: 0, hdSoftbox: true, hdLamps: true, hdSteam: true, hdWater: false, hdScatter: 0, hdDof: 0 },
+    medium: { hdMat: 1, hdSky: true, hdSoft: true, hdReflect: 0, hdParticles: true, hdSss: true, hdRays: 0, hdBlur: 0, hdSoftbox: true, hdLamps: true, hdSteam: true, hdWater: true, hdScatter: 1, hdDof: 1 },
+    high: { hdMat: 2, hdSky: true, hdSoft: true, hdReflect: 1, hdParticles: true, hdSss: true, hdRays: 1, hdBlur: 1, hdSoftbox: true, hdLamps: true, hdSteam: true, hdWater: true, hdScatter: 1, hdDof: 1 },
+    ultra: { hdMat: 2, hdSky: true, hdSoft: true, hdReflect: 2, hdParticles: true, hdSss: true, hdRays: 2, hdBlur: 2, hdSoftbox: true, hdLamps: true, hdSteam: true, hdWater: true, hdScatter: 2, hdDof: 2 },
   };
   for (const k of Object.keys(PRESETS)) Object.assign(PRESETS[k], HD[k]);
   const NAMES = { low: 'Rendah', medium: 'Sedang', high: 'Tinggi', ultra: 'Ultra' };
@@ -39,7 +39,13 @@
   ];
   // opsi khusus gaya HD (hanya tampil bila gaya HD dipilih)
   const HD_FIELDS = [
-    ['hdMat', 'HD: detail material (noise, normal, roughness)', [[0, 'Mati'], [1, 'Normal'], [2, 'Detail tinggi']]],
+    ['hdMat', 'HD: noise prosedural, bump mapping, variasi kilap', [[0, 'Mati'], [1, 'Normal'], [2, 'Detail tinggi']]],
+    ['hdSoftbox', 'HD: softbox key light', onOff],
+    ['hdLamps', 'HD: lampu praktis (TV, nakas, akuarium)', onOff],
+    ['hdWater', 'HD: pembiasan air', onOff],
+    ['hdSteam', 'HD: uap volumetrik', onOff],
+    ['hdScatter', 'HD: sebaran rumput & bunga kecil', level],
+    ['hdDof', 'HD: depth of field', level],
     ['hdSky', 'HD: langit HDRI', onOff],
     ['hdSoft', 'HD: bayangan lembut', onOff],
     ['hdReflect', 'HD: pantulan lantai (planar)', level],

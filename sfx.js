@@ -70,6 +70,44 @@ const SFX = (() => {
     s.connect(f); f.connect(pulse); pulse.connect(env); env.connect(master);
     s.start(t, Math.random() * 0.5); lfo.start(t); s.stop(t + dur + 0.02); lfo.stop(t + dur + 0.02);
   }
+  // suara orang bicara: pita suara (gergaji) lewat dua filter formant + desis konsonan; jadwalnya dari bicara.js
+  function say(plan, vowels, vol = 1, pan = 0) {
+    if (!ctx || muted || bg || vol <= 0 || !plan.segs.length) return null;
+    const t = ctx.currentTime + 0.03, peak = 0.85 * plan.loud * Math.min(1, vol);
+    const o = ctx.createOscillator(), env = ctx.createGain(), s = ctx.createBufferSource(), sf = ctx.createBiquadFilter(), sg = ctx.createGain();
+    let out = master;
+    if (ctx.createStereoPanner) { out = ctx.createStereoPanner(); out.pan.value = Math.max(-1, Math.min(1, pan)); out.connect(master); }
+    o.type = 'sawtooth'; s.buffer = noiseBuf; s.loop = true; sf.type = 'bandpass'; sf.Q.value = 1.2;
+    const formants = [[5, 1], [9, 0.7]].map(([q, level]) => {
+      const f = ctx.createBiquadFilter(), g = ctx.createGain();
+      f.type = 'bandpass'; f.Q.value = q; g.gain.value = level;
+      o.connect(f); f.connect(g); g.connect(env);
+      return f;
+    });
+    env.gain.setValueAtTime(0.0001, t); sg.gain.setValueAtTime(0.0001, t);
+    for (const q of plan.segs) {
+      const at = t + q.at, end = at + q.dur, v = vowels[q.v];
+      o.frequency.setValueAtTime(q.f0, at); o.frequency.linearRampToValueAtTime(q.f1, end);
+      formants[0].frequency.setValueAtTime(v.f1, at); formants[1].frequency.setValueAtTime(v.f2, at);
+      env.gain.setValueAtTime(0.0001, at); env.gain.linearRampToValueAtTime(peak, at + Math.min(0.03, q.dur / 3));
+      env.gain.linearRampToValueAtTime(peak * 0.7, end - 0.03); env.gain.linearRampToValueAtTime(0.0001, end);
+      if (q.c === 'desis' || q.c === 'letup') {
+        const len = q.c === 'desis' ? 0.05 : 0.02;
+        sf.frequency.setValueAtTime(q.c === 'desis' ? 5200 : 1800, at);
+        sg.gain.setValueAtTime(0.0001, at); sg.gain.linearRampToValueAtTime(peak * (q.c === 'desis' ? 0.12 : 0.2), at + 0.006); sg.gain.linearRampToValueAtTime(0.0001, at + len);
+      }
+    }
+    env.connect(out); s.connect(sf); sf.connect(sg); sg.connect(out);
+    const end = t + plan.dur + 0.05;
+    o.start(t); s.start(t, Math.random() * 0.5); o.stop(end); s.stop(end);
+    return {
+      stop() {
+        const now = ctx.currentTime;
+        [env.gain, sg.gain].forEach((g) => { g.cancelScheduledValues(now); g.setValueAtTime(0.0001, now); });
+        o.stop(now + 0.02); s.stop(now + 0.02);
+      },
+    };
+  }
   // rekaman hujan dan petir asli (sounds/, CC0); dimuat saat pertama kali dibutuhkan
   const loading = {};
   function sample(name) {
@@ -189,6 +227,7 @@ const SFX = (() => {
     get muted() { return muted; },
     play(name, k = 1) { if (Object.hasOwn(GAME, name)) GAME[name](Math.max(0, Math.min(1, k))); },
     get games() { return Object.keys(GAME); },
+    say,
     unlock() { if (!init()) return; if (ctx.state === 'suspended' && !bg) ctx.resume(); syncAmbient(); },
     // aplikasi di latar belakang: semua SFX (termasuk dengung ruangan) diam, preferensi mute user tidak diubah
     background(on) { bg = on; if (ctx) (on ? ctx.suspend() : ctx.resume()).catch(() => {}); },
@@ -242,6 +281,22 @@ const SFX = (() => {
     eat() { noise(0.05, { f: 2200, q: 2, vol: 0.08 }); noise(0.05, { f: 1800, q: 2, vol: 0.07, at: 0.09 }); },
     drink() { tone(500, 0.05, { vol: 0.05, to: 800 }); tone(420, 0.05, { vol: 0.05, to: 700, at: 0.12 }); },
     pour() { for (let i = 0; i < 8; i++) noise(0.05, { f: 2500, q: 1.5, vol: 0.07, at: i * 0.04 }); },
+    // makan pemain: gigitan renyah lalu tiga kunyahan (eat/drink di atas untuk kucing)
+    munch() {
+      noise(0.09, { type: 'highpass', f: 1500, vol: 0.22 });
+      [0.18, 0.4, 0.62].forEach((at) => {
+        noise(0.11, { type: 'bandpass', f: 750 + Math.random() * 250, q: 1.4, vol: 0.28, at });
+        noise(0.03, { type: 'highpass', f: 2800, vol: 0.08, at: at + 0.04 });
+        tone(150, 0.09, { vol: 0.08, to: 85, at });
+      });
+    },
+    // minum pemain: seruput lalu tiga tegukan
+    gulp() {
+      noise(0.26, { type: 'bandpass', f: 900, to: 2600, q: 3, vol: 0.16 });
+      [0.3, 0.54, 0.78].forEach((at) => { tone(190, 0.12, { vol: 0.2, to: 460, at }); noise(0.07, { f: 520, vol: 0.14, at }); });
+    },
+    // sendok atau gelas menyentuh piring/meja
+    clink() { tone(2600, 0.12, { vol: 0.06 }); tone(3900, 0.09, { vol: 0.03, at: 0.01 }); },
     brew() {
       noise(3.5, { type: 'bandpass', f: 3200, to: 1400, q: 0.8, vol: 0.06 });
       for (let i = 0; i < 16; i++) tone(140 + Math.random() * 90, 0.07, { vol: 0.05, to: 260, at: 0.3 + i * 0.2 });

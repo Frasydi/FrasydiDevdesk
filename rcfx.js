@@ -10,7 +10,15 @@
   // tinggi jalan di posisi mobil
   function floorOf(track, car) {
     const path = track.path, n = path ? path.length : 0;
-    return (n && (path[((Math.round(car.prog || 0) % n) + n) % n] || [])[2]) || 0;
+    const q = n && path[((Math.round(car.prog || 0) % n) + n) % n];
+    // di luar jalan utama: mungkin sedang di cabang
+    if (q && Math.hypot(car.x - q[0], car.z - q[1]) > (q[3] || track.width) / 2) {
+      for (const f of track.forks || []) {
+        const p = f.path.find((s) => Math.hypot(car.x - s[0], car.z - s[1]) < (s[3] || f.width) / 2);
+        if (p) return p[2] || 0;
+      }
+    }
+    return (q && q[2]) || 0;
   }
 
   // potongan arena yang sedang disentuh mobil, [jenis, nomor]

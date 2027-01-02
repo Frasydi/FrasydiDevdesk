@@ -3,6 +3,8 @@ const assert = require('node:assert');
 const T = require('../lib/three.min.js');
 const H = require('../hd.js');
 const P = require('../postfx.js');
+const Fx = require('../hdfx.js');
+const O = require('../outdoor.js');
 
 const DAY = { top: 0x4a8fe0, horizon: 0xbfd8f0, night: 0, cloud: 0.2, sun: [0.3, 0.8, -0.52] };
 const NIGHT = { top: 0x05061a, horizon: 0x1a1c3a, night: 1, cloud: 0.2, sun: [0.3, 0.8, -0.52] };
@@ -51,6 +53,34 @@ test('potongan shader HD seimbang dan memakai chunk three.js yang ada', () => {
   assert.ok(T.ShaderChunk.tonemapping_fragment && T.ShaderChunk.normal_fragment_maps);
 });
 
+test('efek benda HD menyala hanya di gaya HD dan bisa dikembalikan ke Kartun', () => {
+  const scene = new T.Scene(), glass = new T.MeshStandardMaterial();
+  const water = new T.Mesh(new T.BoxGeometry(1, 1, 1), glass); water.userData.hdWater = true;
+  const bed = new T.Mesh(new T.BoxGeometry(1, 1, 1), glass); bed.userData.hdOnly = true; bed.visible = false;
+  scene.add(water, bed);
+  const lamp = Fx.practical(T, scene, 0xffd27a, 2, 3, [0, 1, 0]);
+  const fx = Fx.create(T, scene), cfg = { hdWater: true, hdLamps: true, hdSteam: false, hdSoftbox: true };
+  assert.strictEqual(lamp.intensity, 0);
+  fx.configure(cfg, true); fx.dress(scene);
+  assert.ok(water.material.isMeshPhysicalMaterial && water.material.transmission === 1);
+  assert.deepStrictEqual([lamp.intensity, bed.visible, fx.state.softbox], [2, true, true]);
+  fx.update(0.02, [], new T.Vector3(40, 1, 0));
+  assert.strictEqual(water.material, glass, 'air jauh tidak memakai transmisi');
+  fx.update(0.02, [], new T.Vector3(2, 1, 0));
+  assert.strictEqual(water.material.transmission, 1);
+  fx.configure(cfg, false);
+  assert.strictEqual(water.material, glass);
+  assert.deepStrictEqual([lamp.intensity, bed.visible, fx.state.softbox], [0, false, false]);
+});
+
+test('taburan instance tetap di dalam halaman', () => {
+  let seed = 7; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const list = O.scatterPoints(rand, 500, 20, 18);
+  assert.ok(list.length > 0 && list.length <= 500);
+  const flat = list.map((p) => (Array.isArray(p) ? p : [p.x, p.z]));
+  assert.ok(flat.every(([x, z]) => Number.isFinite(x) && Number.isFinite(z) && Math.abs(x) <= 20 && z >= -20 && z <= 18));
+});
+
 test('transisi cahaya dalam ↔ luar rumah bertahap dan sampai tujuan', () => {
   const blend = P.createLightBlend(T), inDir = new T.Vector3(0, 2, 0), outDir = new T.Vector3(1, 0, 0);
   const warm = new T.Color(1, 0.9, 0.7), cool = new T.Color(0.5, 0.6, 1);
@@ -65,7 +95,8 @@ test('transisi cahaya dalam ↔ luar rumah bertahap dan sampai tujuan', () => {
 });
 
 test('post-processing: semua shader baru punya main dan uniform yang dipakai komposit', () => {
-  for (const k of ['RAYS', 'MBLUR', 'COMPOSITE']) assert.ok(/void main\(\)/.test(P.SHADERS[k]), k);
+  assert.strictEqual(P.needsPost({ aa: 'off', ao: 0, dof: 1 }), true);
+  for (const k of ['RAYS', 'MBLUR', 'FOCUS', 'DOF', 'COMPOSITE']) assert.ok(/void main\(\)/.test(P.SHADERS[k]), k);
   for (const u of ['tRays', 'tDepth', 'raysAmt', 'hazeAmt', 'lightView', 'chroma', 'grain']) assert.ok(P.SHADERS.COMPOSITE.includes('uniform') && P.SHADERS.COMPOSITE.includes(u), u);
   assert.strictEqual(P.needsPost({ aa: 'off', ao: 0, bloom: 0, grade: false, vignette: false, sharpen: false }), false);
   assert.strictEqual(P.needsPost({ aa: 'off', ao: 0, bloom: 0, grade: false, vignette: false, sharpen: false, blur: 1 }), true);

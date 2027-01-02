@@ -12,6 +12,10 @@ test('halaman tidak seluruhnya rumput, dan tanah tidak menutupi pintu depan', ()
   assert.ok(!G.isDirt(-4.5, 7));
 });
 
+test('tanah dan genangan tidak menimpa benda tembus pandang di atasnya', () => {
+  make().group.children.forEach((m) => assert.ok(m.renderOrder < 0));
+});
+
 test('genangan terisi saat hujan lalu mengering', () => {
   let level = 0;
   for (let i = 0; i < 60; i++) level = G.wetness(level, 1, 0.5);

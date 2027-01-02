@@ -34,8 +34,32 @@
     add(new T.SphereGeometry(0.012, 8, 6), new T.MeshStandardMaterial({ color: 0x05070d, roughness: 0.2 }), -0.009).position.set(0.025, 0.06, -0.009);
     return g;
   }
+  // remote mobil RC: gagang dua tangan, dua tuas, dan antena
+  function remoteProp(T) {
+    const g = new T.Group();
+    const add = (geo, color, x, y, z) => { const o = new T.Mesh(geo, new T.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.4 })); o.position.set(x, y, z); g.add(o); return o; };
+    add(new T.BoxGeometry(0.22, 0.05, 0.11), 0x1f2937, 0, 0, 0);
+    for (const x of [-0.055, 0.055]) {
+      add(new T.CylinderGeometry(0.007, 0.007, 0.04, 8), 0x9ca3af, x, 0.045, 0);
+      add(new T.SphereGeometry(0.016, 10, 8), 0xef4444, x, 0.067, 0);
+    }
+    add(new T.CylinderGeometry(0.004, 0.004, 0.2, 6), 0xcbd5e1, 0.08, 0.11, -0.04);
+    add(new T.SphereGeometry(0.009, 8, 6), 0x38bdf8, 0.08, 0.215, -0.04);
+    return g;
+  }
+  function holdRemote(T, store, parts) {
+    const [left, right] = parts.arms, body = right.parent, prop = store.rc || (store.rc = remoteProp(T));
+    if (prop.parent !== body) body.add(prop);
+    [left, right].forEach((a, i) => { a.rotation.x = 1.0; a.rotation.z = (i ? -1 : 1) * 0.28; });
+    prop.visible = true;
+    // di tengah badan, setinggi kedua genggaman
+    prop.position.set(0, -0.39, 0).applyEuler(right.rotation).add(right.position).setX(0);
+    parts.head.rotation.x = Math.min(parts.head.rotation.x, -0.12);
+  }
   // dipanggil sesudah pose dasar; store = body.userData tempat HP disimpan
   function holdPhone(T, store, parts, mode) {
+    if (mode === 'rc') { if (store.phone) store.phone.visible = false; holdRemote(T, store, parts); return; }
+    if (store.rc) store.rc.visible = false;
     const pose = HOLD[mode];
     if (!pose) { if (store.phone) store.phone.visible = false; return; }
     const hand = parts.arms[1], ph = store.phone || (store.phone = phoneProp(T));

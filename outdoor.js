@@ -133,6 +133,18 @@
     return g;
   }
 
+  const SCATTER = [0, 900, 1600];
+  // sebaran merata (grid yang diacak posisinya) agar tidak bergerombol atau bolong
+  function scatterPoints(rand, count, FX, FZ) {
+    const w = (FX - 1) * 2, d = FX + FZ - 2, cols = Math.max(1, Math.round(Math.sqrt(count * w / d))), rows = Math.ceil(count / cols);
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const x = -w / 2 + ((i % cols) + rand()) / cols * w, z = -FX + 1 + (Math.floor(i / cols) + rand()) / rows * d;
+      out.push({ x, z, s: 0.3 + rand() * 0.18, a: rand() * 6, bloom: rand() < 0.07 });
+    }
+    return out;
+  }
+
   /* ---------- pembuatan dunia luar ----------
      opts: { scene, sky, mat, canvasTex, bake, solids, discs, extra: [material/objek luar], free(x,z), roofed(x,z), FX, FZ, GX } */
   function create(T, opts) {
@@ -372,8 +384,43 @@
 
     const drawGrass = (i) => { const q = grass[i], s = q.hidden ? 0 : q.s; put(tufts, i, q.x, 0, q.z, q.a, s, s * grassHeight(q.gone), s); tufts.instanceMatrix.needsUpdate = true; };
     const drawRock = (i) => { const q = rocks[i], s = q.hidden || q.gone > 0 ? 0 : q.s; put(stones, i, q.x, 0.06 * q.s, q.z, q.a, s, s * 0.7, s); stones.instanceMatrix.needsUpdate = true; };
+    /* ----- gaya HD: rumput pendek & bunga kecil disebar rapat (dibuat saat pertama dipakai) ----- */
+    let scatter = null;
+    function setScatter(level) {
+      const want = SCATTER[level] || 0;
+      if (scatter && scatter.want === want) return;
+      if (scatter) { root.remove(scatter.blades, scatter.blooms); scatter.blades.geometry.dispose(); scatter.blooms.geometry.dispose(); scatter.blades.dispose(); scatter.blooms.dispose(); scatter = null; }
+      if (!want) return;
+      const r = rng(777);
+      const list = scatterPoints(r, want, FX, FZ).filter(clearOfGate);
+      const blades = instanced(tuftGeometry(T, r, 7), tufts.material, list.length);
+      // Octahedron sengaja: Icosahedron dihaluskan gaya HD (320 segitiga per bunga sekecil ini)
+      const blooms = instanced(new T.OctahedronGeometry(0.022, 0), mat(0xffffff, { roughness: 0.7 }), list.length);
+      list.forEach((q, i) => {
+        blades.setColorAt(i, color.setHSL(0.24 + r() * 0.08, 0.42, 0.3 + r() * 0.1, T.SRGBColorSpace));
+        blooms.setColorAt(i, color.setHex([0xffffff, 0xfff3b0, 0xffd1e3][i % 3], T.SRGBColorSpace));
+        q.hidden = null;
+      });
+      scatter = { want, list, blades, blooms };
+      refitScatter();
+    }
+    function refitScatter() {
+      if (!scatter) return;
+      const bare = opts.bare || (() => false), { list, blades, blooms } = scatter;
+      let changed = false;
+      list.forEach((q, i) => {
+        const hidden = !free(q.x, q.z) || bare(q.x, q.z);
+        if (hidden === q.hidden) return;
+        q.hidden = hidden; changed = true;
+        const s = hidden ? 0 : q.s, b = hidden || !q.bloom ? 0 : 1;
+        put(blades, i, q.x, 0, q.z, q.a, s, s * 0.75, s); put(blooms, i, q.x, 0.13 * q.s, q.z, q.a, b, b, b);
+      });
+      if (changed) blades.instanceMatrix.needsUpdate = blooms.instanceMatrix.needsUpdate = true;
+    }
+
     // sembunyikan yang tertimpa ruangan atau perabot (rumah bisa diperluas kapan saja)
     function refit() {
+      refitScatter();
       const bare = opts.bare || (() => false); // petak tanah tidak ditumbuhi rumput & bunga
       grass.forEach((q, i) => { const hidden = !free(q.x, q.z) || bare(q.x, q.z); if (hidden !== q.hidden) { q.hidden = hidden; drawGrass(i); } });
       rocks.forEach((q, i) => { const hidden = !free(q.x, q.z); if (hidden !== q.hidden) { q.hidden = hidden; drawRock(i); } });
@@ -394,13 +441,13 @@
     const npcs = Array.from({ length: COUNT }, (_, i) => {
       const path = i < 22 ? WALKS[i % 2] : FAR_WALK;
       // karakter yang sama dengan pemain, hanya diacak
-      const body = window.DDAvatar.crowd(T, window.DDAvatar.random(looks));
+      const look = window.DDAvatar.random(looks), body = window.DDAvatar.crowd(T, look);
       root.add(body.mesh);
       const armZ = body.arms.map((a) => a.rotation.z);
       body.mesh.rotation.order = 'YXZ';
       // pose kegiatan bisa keluar jauh dari kotak batas pose diam
       body.mesh.frustumCulled = false;
-      return { path, body, armZ, s: rand() * perimeter(path), dir: rand() < 0.5 ? -1 : 1, v: 0.8 + rand() * 0.7, h: 0.9 + rand() * 0.18 };
+      return { path, body, armZ, female: look.gender === 'wanita', voice: null, said: null, s: rand() * perimeter(path), dir: rand() < 0.5 ? -1 : 1, v: 0.8 + rand() * 0.7, h: 0.9 + rand() * 0.18 };
     });
     const crowd = window.DDNpcs.create(npcs, { point: rectPoint, length: perimeter, rand: rng(Date.now() % 100000 + 1) });
     // balon ucapan: tekstur dipakai ulang per kalimat, sprite dibuat saat pertama bicara
@@ -446,6 +493,32 @@
     npcs.forEach((_, i) => umbrellas.setColorAt(i, new T.Color(umbrellaColors[i * 3 % umbrellaColors.length])));
     umbrellas.visible = false;
     const noUmbrella = new T.Matrix4().makeScale(0, 0, 0);
+    // suara warga: hanya yang dekat, paling banyak 4 sekaligus; mulutnya mengikuti suara
+    const HEAR = 14, VOICES = 4;
+    function voiceNpcs(camera, indoors) {
+      const B = window.DDBicara;
+      if (!B) return;
+      const now = performance.now() / 1000, eye = camera.position, right = camera.matrixWorld.elements;
+      let busy = npcs.filter((n) => B.view(n.voice, now)).length;
+      npcs.map((n, i) => ({ n, i, d: n.pose ? Math.hypot(n.pose.x - eye.x, n.pose.z - eye.z) : Infinity }))
+        .sort((a, b) => a.d - b.d)
+        .forEach(({ n, i, d }) => {
+          const line = n.pose && n.pose.say;
+          if (!line) n.said = null;
+          else if (line !== n.said && d < HEAR && (B.view(n.voice, now) || busy < VOICES)) {
+            if (!B.view(n.voice, now)) busy++;
+            n.said = line;
+            B.stop(n.voice);
+            const mood = n.act && n.act.key === 'bertengkar' ? 'angry' : /🎵|🎸|🎤/u.test(line) ? 'sing' : 'talk';
+            const dx = n.pose.x - eye.x, dz = n.pose.z - eye.z;
+            n.voice = B.say(line, { female: n.female, seed: i, mood }, now, (1 - d / HEAR) ** 1.3 * (indoors ? 0.25 : 1), (dx * right[0] + dz * right[2]) / (d || 1) * 0.8);
+          }
+          if (!n.voice) return;
+          const v = n.pose ? B.view(n.voice, now) : null;
+          n.body.talk(v);
+          if (!v) { B.stop(n.voice); n.voice = null; }
+        });
+    }
     function walkNpcs(dt, night, eye) {
       const active = night > 0.6 ? COUNT / 2 : COUNT, wet = !!weather && weather.rain > 0;
       umbrellas.visible = wet;
@@ -585,6 +658,7 @@
     applySky();
 
     return {
+      setScatter,
       // dipanggil tiap frame; lounge = kamera berada di Ruang Bersama
       update(dt, camera, lounge, indoors) {
         root.visible = !lounge;
@@ -613,6 +687,7 @@
         grass.forEach((q, i) => { if (q.gone > 0) { const was = grassHeight(q.gone); q.gone = Math.max(0, q.gone - dt); if (grassHeight(q.gone) !== was) drawGrass(i); } });
         rocks.forEach((q, i) => { if (q.gone > 0) { q.gone = Math.max(0, q.gone - dt); if (!q.gone) drawRock(i); } });
         walkNpcs(dt, state.night, camera.position);
+        voiceNpcs(camera, indoors);
         driveCars(dt, camera.position);
       },
       pick(origin, dir, reach) {
@@ -662,7 +737,7 @@
     };
   }
 
-  const api = { create, tuftGeometry, dayState, overcast, skySelection, rectPoint, perimeter, pickItem, cutAround, grassHeight, suburbHouses, skyline };
+  const api = { create, scatterPoints, tuftGeometry, dayState, overcast, skySelection, rectPoint, perimeter, pickItem, cutAround, grassHeight, suburbHouses, skyline };
   if (typeof window !== 'undefined') window.DDOutdoor = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

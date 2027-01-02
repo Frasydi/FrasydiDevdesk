@@ -121,27 +121,25 @@
     ['Kepala+', [['Topi', 'hatS'], ['Warna topi', 'hatC', COLORS], ['Kacamata', 'glassS'], ['Warna kacamata', 'glassC', COLORS]]],
     ['Aksesoris', [['Aksesoris', 'acc'], ['Warna aksesoris', 'accC', COLORS], ['Punggung', 'back'], ['Warna punggung', 'backC', COLORS]]],
   ];
-  let avTab = 0;
-  // pratinjau dibuat satu per frame agar membuka tab tidak membuat game tersendat
-  let pvList = [], pvQueue = [], pvBusy = false, pvT = 0;
-  const pvStep = () => {
-    const job = pvQueue.shift(); pvBusy = !!job;
-    if (!job) return;
-    const [img, cfg, key] = job;
-    if (img.isConnected) img.src = DDRoom.avatarIcon(cfg(), key);
-    requestAnimationFrame(pvStep);
-  };
-  const pvRefresh = () => { pvQueue = pvList.slice(); if (!pvBusy) { pvBusy = true; requestAnimationFrame(pvStep); } };
-  const withChoice = (k, v) => {
-    const c = { ...av, [k]: v };
-    if (k === 'gender' && !window.DDAvatar.options('hair', v).some(([id]) => id === c.hair)) c.hair = v === 'wanita' ? 'panjang' : 'pendek';
-    return c;
-  };
-  function playerBox() {
-    if (!window.DDRoom || !DDRoom.player) return h('div');
-    av = av || DDRoom.playerCfg;
+  // editor tampilan karakter; dipakai untuk pemain (io ke DDRoom) dan karakter lain seperti pemandu kelas
+  function avatarEditor(io) {
+    let av = io.get(), avTab = 0, pvList = [], pvQueue = [], pvBusy = false, pvT = 0;
+    // pratinjau dibuat satu per frame agar membuka tab tidak membuat game tersendat
+    const pvStep = () => {
+      const job = pvQueue.shift(); pvBusy = !!job;
+      if (!job) return;
+      const [img, cfg, key] = job;
+      if (img.isConnected && window.DDRoom && DDRoom.avatarIcon) img.src = DDRoom.avatarIcon(cfg(), key);
+      requestAnimationFrame(pvStep);
+    };
+    const pvRefresh = () => { pvQueue = pvList.slice(); if (!pvBusy) { pvBusy = true; requestAnimationFrame(pvStep); } };
+    const withChoice = (k, v) => {
+      const c = { ...av, [k]: v };
+      if (k === 'gender' && !window.DDAvatar.options('hair', v).some(([id]) => id === c.hair)) c.hair = v === 'wanita' ? 'panjang' : 'pendek';
+      return c;
+    };
     const set = (k, v) => {
-      DDRoom.player(withChoice(k, v)); av = DDRoom.playerCfg; avSave();
+      av = window.DDAvatar.norm(withChoice(k, v)); io.set(av);
       clearTimeout(pvT); pvT = setTimeout(pvRefresh, 200);
     };
     const pick = (label, key, palette) => {
@@ -177,7 +175,12 @@
     fill();
     return root;
   }
+  function playerBox() {
+    if (!window.DDRoom || !DDRoom.player) return h('div');
+    return avatarEditor({ get: () => DDRoom.playerCfg, set: (c) => { DDRoom.player(c); av = DDRoom.playerCfg; avSave(); } });
+  }
   window.DDPlayerUI = playerBox;
+  window.DDAvatarUI = avatarEditor;
 
   function draw() {
     el.textContent = '';

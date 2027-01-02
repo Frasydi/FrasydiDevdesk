@@ -896,8 +896,13 @@
     body.updateMatrixWorld(true);
 
     const limbs = [...parts.legs, ...parts.arms], pos = [], nor = [], col = [], skin = [];
+    // mulut bicara tidak ikut dilebur; rentang mulut diam dicatat agar bisa disembunyikan selagi bicara
+    const { talk: talkG, still } = parts.mouth;
+    talkG.removeFromParent();
+    let range = null;
     const add = (o, bone) => {
       if (!o.visible) return;
+      const from = pos.length;
       if (limbs.includes(o)) bone = limbs.indexOf(o) + 1;
       // lensa bening dilewati: setelah dilebur akan jadi buram menutupi mata
       if (o.isMesh && !(o.material.transparent && o.material.opacity < 0.6)) {
@@ -912,6 +917,7 @@
         g.dispose();
       }
       o.children.forEach((k) => add(k, bone));
+      if (o === still) range = [from, pos.length];
     };
     add(body, 0);
     const joints = limbs.map((l) => l.position.clone());
@@ -933,7 +939,24 @@
     // bind pada pose diam (tangan sudah miring di geometri), jadi rotasi awal ikut terhitung
     mesh.add(root); mesh.updateMatrixWorld(true);
     mesh.bind(new T.Skeleton([root, ...bones]));
-    return { mesh, legs: bones.slice(0, 2), arms: bones.slice(2) };
+
+    const face = new T.Group(); face.position.copy(parts.head.position); face.add(talkG); mesh.add(face);
+    const attr = geo.attributes.position, saved = attr.array.slice(range[0], range[1]);
+    let shown = true;
+    const proxy = {
+      ...parts.mouth,
+      still: {
+        set visible(v) {
+          if (v === shown) return;
+          shown = v;
+          if (v) attr.array.set(saved, range[0]); else attr.array.fill(0, range[0], range[1]);
+          attr.needsUpdate = true;
+        },
+      },
+    };
+    const own = [];
+    talkG.children.forEach((o) => own.push(o.geometry, o.material));
+    return { mesh, legs: bones.slice(0, 2), arms: bones.slice(2), own, talk: (v) => talk({ mouth: proxy }, v) };
   }
 
   window.DDAvatar = { DEF, LISTS, ACC_MAX, accList, toggleAcc, norm, options, random, build, crowd, talk };

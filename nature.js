@@ -91,8 +91,16 @@
 
   function buildPond(T) {
     const g = new T.Group();
-    part(T, g, new T.CylinderGeometry(1, 1, 0.04, 36), 0x0e7490, 0, 0.03, 0, { roughness: 0.08, metalness: 0.3 }).scale.set(POND.hx, 1, POND.hz);
+    const water = part(T, g, new T.CylinderGeometry(1, 1, 0.04, 36), 0x0e7490, 0, 0.03, 0, { roughness: 0.08, metalness: 0.3 });
+    water.scale.set(POND.hx, 1, POND.hz); water.userData.dyn = water.userData.hdWater = true;
     const stone = new T.DodecahedronGeometry(0.14);
+    // dasar kolam: hanya tampil saat pembiasan air aktif (gaya HD), supaya ada yang terlihat menembus air
+    const bed = (o) => { o.userData.dyn = o.userData.hdOnly = true; o.visible = false; return o; };
+    bed(part(T, g, new T.CylinderGeometry(1, 1, 0.004, 36), 0x1d6a78, 0, 0.004, 0)).scale.set(POND.hx, 1, POND.hz);
+    for (let i = 0; i < 16; i++) {
+      const a = i * 2.4, r = 0.18 + (i % 5) * 0.14;
+      bed(part(T, g, stone, [0x9ca3af, 0xc2a878, 0x7c8a8f][i % 3], Math.cos(a) * r * POND.hx, 0.008, Math.sin(a) * r * POND.hz)).scale.set(0.5, 0.12, 0.4);
+    }
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2, s = part(T, g, stone, i % 3 ? 0x9ca3af : 0x6b7280, Math.cos(a) * POND.hx, 0.06, Math.sin(a) * POND.hz);
       s.scale.set(1, 0.6 + (i % 4) * 0.1, 1); s.rotation.y = i;

@@ -9,7 +9,7 @@ function loadBuilder() {
     const on = new Set(), n = {
       children: [], listeners: {}, textContent: '', disabled: false,
       classList: { add: (c) => on.add(c), remove: (c) => on.delete(c), toggle: (c, v) => (v ? on.add(c) : on.delete(c)), contains: (c) => on.has(c) },
-      append(...c) { this.children.push(...c); }, prepend(...c) { this.children.unshift(...c); },
+      append(...c) { this.children.push(...c); }, prepend(...c) { this.children.unshift(...c); }, replaceChildren(...c) { this.children = c; },
       addEventListener(type, fn) { this.listeners[type] = fn; }, blur() {},
     };
     nodes.push(n); return n;
@@ -33,7 +33,7 @@ test('panel katalog: pilih potongan bergambar, taruh di titik kursor, hapus, dan
   rc.init({ T, scene, player, canPlace: () => true, note() {}, save: (ent, track) => { saved = track; }, cursor: () => spot, free: () => freed++, icon: () => { drawn++; return 'data:x'; } });
   rc.builder.start({ id: 'pos', g: { parent: scene } });
   assert.strictEqual(freed, 1, 'kursor dibebaskan');
-  assert.strictEqual(drawn, rc.PIECES.length, 'tiap potongan punya gambar');
+  assert.strictEqual(drawn, rc.PIECES.length + 2, 'tiap potongan, jalur cabang, dan lebar ruas punya gambar');
   const press = (text) => { button(rc, text).listeners.click(); rc.builder.update(); };
   const place = (x, z) => { spot = [x, z]; rc.builder.update(); rc.builder.click(); };
   for (const [x, z] of [[-2, 8], [2, 8], [2, 12], [-2, 12]]) place(x, z);
@@ -43,6 +43,31 @@ test('panel katalog: pilih potongan bergambar, taruh di titik kursor, hapus, dan
   press('Build (Enter)');
   assert.deepStrictEqual(saved.pts, [[-2, 8], [2, 8], [2, 12], [-2, 12]]);
   assert.deepStrictEqual(saved.cones, [[0, 10]]);
+});
+
+test('jalur cabang digambar dari jalan utama ke jalan utama, lebarnya diatur per ruas', () => {
+  const rc = loadBuilder(), scene = new T.Scene(), player = { x: 0, z: 0, yaw: 0, pitch: -0.5, fy: 0, ey: 1.6 };
+  let saved = null, spot = null;
+  rc.init({ T, scene, player, canPlace: () => true, note() {}, save: (ent, track) => { saved = track; }, cursor: () => spot });
+  rc.builder.start({ id: 'pos', g: { parent: scene } });
+  const press = (text) => { button(rc, text).listeners.click(); rc.builder.update(); };
+  const place = (x, z) => { spot = [x, z]; rc.builder.update(); rc.builder.click(); };
+  const square = [[-4, 8], [4, 8], [4, 16], [-4, 16]];
+  for (const [x, z] of square) place(x, z);
+  const main = rc.pathOf(square, rc.W, false), at = (i) => [main[i][0], main[i][1]];
+  press('Jalur cabang');
+  place(...at(Math.round(main.length * 0.1)));
+  place(0, 12);
+  place(...at(Math.round(main.length * 0.4)));
+  rc.builder.update();
+  press('Lebar ruas');
+  place(...at(Math.round(main.length * 0.04)));
+  place(0, 12);
+  press('Build (Enter)');
+  assert.strictEqual(saved.roads.length, 1);
+  assert.strictEqual(saved.roads[0].pts.length, 3);
+  assert.deepStrictEqual(saved.pts.map((q) => q[3] > rc.W), [true, false, false, false], 'hanya ruas yang diklik');
+  assert.strictEqual(saved.roads[0].pts.filter((q) => q[3] > rc.W).length, 1);
 });
 
 test('blueprint: rancangan dan benda yang dipegang tampil sebagai hologram 3D', () => {

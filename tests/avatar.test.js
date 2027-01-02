@@ -149,6 +149,20 @@ test('NPC acak memakai karakter pemain yang dilebur jadi satu mesh ringan', () =
   assert.ok(tris < 9000, `segitiga per NPC terlalu banyak: ${tris}`);
 });
 
+test('mulut warga/pemandu bergerak saat bicara lalu kembali seperti semula', () => {
+  const T = require('../lib/three.min.js'), { crowd, DEF } = global.window.DDAvatar;
+  for (const mouth of ['senyum', 'gigi', 'lidah']) {
+    const npc = crowd(T, { ...DEF, mouth }), pos = npc.mesh.geometry.attributes.position;
+    const before = pos.array.slice(), talkG = npc.mesh.children.at(-1).children[0];
+    assert.strictEqual(talkG.visible, false);
+    npc.talk({ on: true, open: 0.8, wide: 0.3, round: 0, teeth: false });
+    assert.ok(talkG.visible, mouth);
+    assert.ok(pos.array.some((v, i) => v !== before[i]), 'mulut diam disembunyikan');
+    npc.talk(null);
+    assert.ok(!talkG.visible && pos.array.every((v, i) => v === before[i]), mouth);
+  }
+});
+
 test('model rambut dipisah per gender, tiap model tetap bisa dipilih', () => {
   const ids = (g) => options('hair', g).map(([id]) => id);
   const pria = ids('pria'), wanita = ids('wanita'), all = ids();

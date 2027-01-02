@@ -63,6 +63,20 @@ test('langkah di tanah dan genangan punya bunyi sendiri', () => {
   assert.ok(sources('splash') > sources(null));
 });
 
+test('semua bunyi di jadwal aksi perabot ada, termasuk makan dan minum', () => {
+  const { SFX, made } = load();
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scene.js'), 'utf8');
+  const uses = src.slice(src.indexOf('const USES = {'), src.indexOf('const AP = {'));
+  const names = [...uses.matchAll(/\[[\d.]+, '(\w+)'\]/g)].map((m) => m[1]);
+  assert.ok(['munch', 'gulp', 'clink'].every((n) => names.includes(n)));
+  for (const name of new Set(names)) {
+    const from = made.length;
+    SFX[name]();
+    const sources = made.slice(from).filter((n) => n.on);
+    assert.ok(sources.length && sources.every((n) => n.off), name);
+  }
+});
+
 test('suara meong dan dengkuran membuat sumber bunyi yang dimulai lalu dihentikan', () => {
   const { SFX, made } = load();
   for (const play of [...['meow', 'short', 'hungry', 'chirp'].map((k) => () => SFX.meow(k, 1.3, 0.5)), () => SFX.purr(0.8, 1)]) {
@@ -127,6 +141,16 @@ test('petir hanya berbunyi saat badai dan berhenti saat badai usai', async (t) =
   t.mock.timers.tick(60000);
   await flush();
   assert.strictEqual(playing(made, 'thunder').length, 1);
+});
+
+test('suara bicara bisa dihentikan, dan diam saat dibisukan', () => {
+  const B = require('../bicara.js'), { SFX, made } = load();
+  const from = made.length, handle = SFX.say(B.plan('Selamat datang, sampai jumpa!'), B.VOWEL, 1);
+  const sources = made.slice(from).filter((n) => n.on);
+  assert.ok(sources.length === 2 && sources.every((n) => n.off));
+  handle.stop();
+  SFX.setMuted(true);
+  assert.strictEqual(SFX.say(B.plan('halo'), B.VOWEL, 1), null);
 });
 
 test('kucing yang jauh (volume 0) atau SFX dimatikan tidak bersuara', () => {
