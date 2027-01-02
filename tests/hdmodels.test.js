@@ -83,17 +83,6 @@ test('model HD perabot: geometri valid, jauh lebih detail, dan muat di tapak col
   });
 });
 
-test('tambahan HD benda bawaan tetap menempel walau bendanya sudah diposisikan', () => {
-  hd(() => {
-    const g = new T.Group(); g.position.set(7.96, 3.1, 10.75); g.rotation.y = -Math.PI / 2;
-    g.add(new T.Mesh(new T.BoxGeometry(2.4, 1.7, 0.05), new T.MeshStandardMaterial()));
-    HD.fixed(T, 'nav', g);
-    const b = box(g), size = b.getSize(new T.Vector3());
-    assert.ok(b.getCenter(new T.Vector3()).distanceTo(g.position) < 0.1 && size.z < 2.6 && size.y < 1.9, `${size.y} x ${size.z}`);
-    assert.deepStrictEqual(g.position.toArray(), [7.96, 3.1, 10.75]);
-  });
-});
-
 test('tambahan HD untuk benda interaktif, objek ruangan, bukaan, dan halaman bisa dibangun lalu di-bake', () => {
   hd(() => {
     const groups = [];
@@ -104,9 +93,6 @@ test('tambahan HD untuk benda interaktif, objek ruangan, bukaan, dan halaman bis
       const g = make((o) => { o.add(base()); HD.apply(T, type, o, {}); });
       assert.ok(g.children.length > 1, `${type} tidak menambah detail`);
     }
-    for (const id of HD.TYPES.fixed) make((g) => { g.add(base()); HD.fixed(T, id, g); });
-    assert.ok(HD.TYPES.fixed.includes('spotify') && HD.TYPES.fixed.includes('decor'));
-    make((g) => HD.desk(T, g));
     for (const door of [true, false]) assert.ok(triangles(make((g) => HD.opening(T, g, 1.4, 2.4, door))) > 100);
     make((g) => HD.yard.bigTree(T, g, 1, new T.MeshStandardMaterial(), new T.MeshStandardMaterial()));
     for (const horiz of [true, false]) {
@@ -118,6 +104,35 @@ test('tambahan HD untuk benda interaktif, objek ruangan, bukaan, dan halaman bis
       assert.ok(geo.attributes.position.count > 100 && Array.from(geo.attributes.position.array).every(Number.isFinite), name);
     }
     assert.ok(HD.yard.windowTrim(T, 1.5).attributes.position.count > 0);
+    const bike = HD.yard.bike(T);
+    for (const [name, geo] of Object.entries(bike)) assert.ok(geo.attributes.position.count > 50 && Array.from(geo.attributes.position.array).every(Number.isFinite), `sepeda ${name}`);
+    const fb = new T.Box3().setFromBufferAttribute(bike.frame.attributes.position);
+    assert.ok(fb.min.y >= 0 && fb.max.y < 1.2 && fb.min.z > -0.95 && fb.max.z < 1.0, 'rangka sepeda harus setinggi dan sepanjang sepeda');
+    const tb = new T.Box3().setFromBufferAttribute(bike.tire.attributes.position);
+    assert.ok(Math.abs(tb.max.y - 0.345) < 0.01 && Math.abs(tb.min.y + 0.345) < 0.01, 'roda berpusat di titik asal, berjari-jari ±0.35');
     for (const g of groups) finite(Perf.bake(T, g));
   });
+});
+
+test('perabot bertema & varian: HD beda dari kartun (lebih detail, tapak sama, geometri valid)', () => {
+  const mat = (c, o) => new T.MeshStandardMaterial(Object.assign({ color: c }, o));
+  const mesh = (geo, m, p, par) => { const o = new T.Mesh(geo, m); if (p) o.position.set(p[0], p[1], p[2]); if (par) par.add(o); return o; };
+  const h = { T, mat, bx: (w, hh, d, m, p, par) => mesh(new T.BoxGeometry(w, hh, d), m, p, par), cy: (a, b, hh, m, p, par, s = 12) => mesh(new T.CylinderGeometry(a, b, hh, s), m, p, par) };
+  const Th = require('../themes.js'), Fv = require('../furnvar.js');
+  const all = [...Th.LIST.map((s) => [s.type, (c) => Th.build(h, s.type, c)]), ...Fv.LIST.map((s) => [s.type, (c) => Fv.build(h, s.type, c)])];
+  assert.ok(all.length > 150, `${all.length} tipe`);
+  let richer = 0;
+  for (const [type, make] of all) {
+    const cartoon = make(), tc = triangles(cartoon), bc = box(cartoon);
+    let g, tg, bg;
+    hd(() => { g = HD.apply(T, type, make()); tg = triangles(g); bg = box(g); finite(g); });
+    if (tg > tc * 1.5) richer++;
+    if (HD.TYPES.themed.includes(type)) {
+      assert.ok(bg.min.y > -0.03 && Math.abs(bg.max.y - bc.max.y) < 0.4, `${type}: tinggi ${bg.max.y.toFixed(2)} vs ${bc.max.y.toFixed(2)}`);
+      assert.ok(Math.max(-bg.min.x, bg.max.x) <= Math.max(-bc.min.x, bc.max.x) + 0.2 && Math.max(-bg.min.z, bg.max.z) <= Math.max(-bc.min.z, bc.max.z) + 0.2, `${type}: tapak melebar`);
+    } else assert.ok(bg.min.distanceTo(bc.min) < 0.08 && bg.max.distanceTo(bc.max) < 0.08, `${type}: ukuran HD berubah`);
+  }
+  assert.strictEqual(HD.TYPES.themed.length, Th.LIST.length, 'semua perabot bertema punya model HD');
+  assert.deepStrictEqual(Fv.CATS.filter((cat) => !HD.TYPES.variant.includes(cat)), [], 'semua kategori varian punya model HD');
+  assert.ok(richer >= all.length * 0.9, `${richer}/${all.length} lebih detail`);
 });

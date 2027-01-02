@@ -94,14 +94,19 @@
     for (const z of [50, 59, 68]) for (let x = -45; x <= 45; x += 9) list.push([x, -z, 0], [x, z, Math.PI]);
     // satu deret di kiri & kanan, sebelum batas kota
     for (let z = -36; z <= 36; z += 9) list.push([-49, z, Math.PI / 2], [49, z, -Math.PI / 2]);
+    // distrik luar: rumah di tepi jalan lingkar luar dan tiga deret padat di belakang bangunan-bangunan wisata
+    for (const x of [-54, -46, -12, -4, 4, 12, 44, 52]) list.push([x, 88, Math.PI]);
+    for (const x of [-54, -46, -6, 2, 10, 18, 44, 53]) list.push([x, -88, 0]);
+    for (const z of [106, 115, 124]) for (let x = -54; x <= 54; x += 9) list.push([x, -z, 0], [x, z, Math.PI]);
+    for (let z = -84; z <= 84; z += 9) if (Math.abs(z) > 58) list.push([-67, z, Math.PI / 2], [67, z, -Math.PI / 2]);
     return list;
   }
   // gedung pencakar langit di sisi kiri & kanan; layer 1 = deret belakang (lebih tinggi dan berkabut)
   function skyline(rand) {
     const list = [];
     for (const side of [-1, 1]) {
-      for (const [layer, x, step, low, high] of [[0, 62, 8, 12, 28], [0, 71, 9, 16, 36], [1, 83, 9.5, 24, 52]]) {
-        for (let z = -72 + (x % 5); z <= 72; z += step) {
+      for (const [layer, x, step, low, high] of [[0, 88, 8, 12, 28], [0, 97, 9, 16, 36], [1, 109, 9.5, 24, 52]]) {
+        for (let z = -120 + (x % 5); z <= 120; z += step) {
           const w = 4 + rand() * 2.5, d = step * (0.55 + rand() * 0.3), h = low + rand() * (high - low);
           list.push({ side, layer, x: side * (x + rand() * 2), z, w, d, h, c: (rand() * 6) | 0, top: rand(), u: (rand() * 8) | 0, v: (rand() * 8) | 0 });
         }
@@ -149,6 +154,8 @@
      opts: { scene, sky, mat, canvasTex, bake, solids, discs, extra: [material/objek luar], free(x,z), roofed(x,z), FX, FZ, GX } */
   function create(T, opts) {
     const { scene, sky, mat, canvasTex, bake, solids, discs, free, FX, FZ, GX } = opts;
+    // daftar persegi [x0, x1, z0, z1] (jalan penghubung dll.): rumah dan pohon yang titik tengahnya di sana dibuang
+    const cleared = ([x, z]) => !(opts.clear || []).some((c) => x > c[0] && x < c[1] && z > c[2] && z < c[3]);
     const rand = rng(20240), root = new T.Group(); scene.add(root);
     const hdm = typeof window !== 'undefined' && window.DDGeo && window.DDGeo.active ? window.DDHdModels : null;
     if (hdm) window.DDGeo.setBevel(false); // latar jauh; dipulihkan sebelum NPC
@@ -180,10 +187,11 @@
       [-25, 40.5, Math.PI], [4, 40.5, Math.PI], [25, 40.5, Math.PI],
       [-39.5, -23, Math.PI / 2], [-39.5, 0, Math.PI / 2], [-39.5, 23, Math.PI / 2],
       [39.5, -22, -Math.PI / 2], [39.5, -3, -Math.PI / 2], [39.5, 20, -Math.PI / 2],
-    ];
+    ].filter(cleared);
     const roofShape = new T.Shape(); roofShape.moveTo(-3.9, 0); roofShape.lineTo(3.9, 0); roofShape.lineTo(0, 1.9); roofShape.closePath();
+    const mainDetail = [], mainGroups = []; // hiasan HD rumah utama; ikut culling jarak (houseLod)
     HOUSES.forEach(([x, z, ry], i) => {
-      const h = new T.Group(); h.position.set(x, 0, z); h.rotation.y = ry; still.add(h);
+      const h = new T.Group(); h.position.set(x, 0, z); h.rotation.y = ry; still.add(h); mainGroups.push(h);
       const tall = i % 3 === 1 ? 4.6 : 3, wall = mat(WALLC[i % WALLC.length], { roughness: 0.9 });
       box(7, tall, 5.2, wall, 0, tall / 2, 0, h);
       const roof = new T.Mesh(new T.ExtrudeGeometry(roofShape, { depth: 5.8, bevelEnabled: false }), mat(ROOFC[i % ROOFC.length], { roughness: 0.8, flatShading: true }));
@@ -203,6 +211,8 @@
         box(1.5, 0.12, 0.5, pole0, 0, 0.06, 2.9, h);
         for (const s of [-1, 1]) box(0.08, 2.15, 0.08, trim, s * 0.63, 1.07, 2.64, h);
         const knob = new T.Mesh(new T.SphereGeometry(0.055, 12, 8), trim); knob.position.set(0.38, 1.05, 2.69); h.add(knob);
+        const extra = new T.Mesh(hdm.yard.houseDetail(T, tall, true), mat(ROOFC[(i + 2) % ROOFC.length], { roughness: 0.8 }));
+        h.add(extra); extra.userData.lod = true; mainDetail.push({ o: extra, x, z });
       }
       const turned = Math.abs(Math.sin(ry)) > 0.5, hw = turned ? 2.7 : 3.6, hd = turned ? 3.6 : 2.7;
       solids.push([x - hw, x + hw, z - hd, z + hd]);
@@ -223,25 +233,69 @@
       out.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
       return out;
     };
-    const extraHouses = suburbHouses();
+    const extraHouses = suburbHouses().filter(cleared);
     const walls = instanced(new T.BoxGeometry(7, 1, 5.2).translate(0, 0.5, 0), white, extraHouses.length);
     const roofs = instanced(new T.ExtrudeGeometry(roofShape, { depth: 5.8, bevelEnabled: false }).translate(0, 0, -2.9), mat(0xffffff, { roughness: 0.8, flatShading: true }), extraHouses.length);
     const windows = instanced(mergeBoxes([[1.35, 0.95, 0.05, -2.2, 1.5, 2.63], [1.35, 0.95, 0.05, 2.2, 1.5, 2.63]]), glass, extraHouses.length);
     const upper = instanced(mergeBoxes([[1.35, 0.95, 0.05, -2.2, 3.4, 2.63], [1.35, 0.95, 0.05, 2.2, 3.4, 2.63]]), glass, extraHouses.length);
     const doors = instanced(mergeBoxes([[1.1, 2.1, 0.06, 0, 1.05, 2.62]]), door, extraHouses.length);
     const trims = hdm && [1.5, 3.4].map((y) => instanced(hdm.yard.windowTrim(T, y), trim, extraHouses.length));
+    const details = hdm && [3, 4.6].map((t) => instanced(hdm.yard.houseDetail(T, t, false), white, extraHouses.length));
+    const detailAt = [];
     extraHouses.forEach(([x, z, ry], i) => {
       const tall = town() < 0.4 ? 4.6 : 3;
+      if (details) {
+        const a = tall > 4 ? 1 : 0;
+        detailAt.push({ i, x, z, ry, k: a }); put(details[1 - a], i, x, 0, z, ry, 0, 0, 0);
+        details[a].setColorAt(i, color.setHex(ROOFC[(i * 7 + 1) % ROOFC.length])); details[1 - a].setColorAt(i, color.setHex(0xffffff));
+      }
       if (trims) { put(trims[0], i, x, 0, z, ry, 1, 1, 1); put(trims[1], i, x, 0, z, ry, 1, tall > 4 ? 1 : 0, 1); }
       put(walls, i, x, 0, z, ry, 1, tall, 1); put(roofs, i, x, tall, z, ry, 1, 0.8 + town() * 0.4, 1);
       put(windows, i, x, 0, z, ry, 1, 1, 1); put(upper, i, x, 0, z, ry, 1, tall > 4 ? 1 : 0, 1); put(doors, i, x, 0, z, ry, 1, 1, 1);
       walls.setColorAt(i, color.setHex(WALLC[(town() * WALLC.length) | 0])); roofs.setColorAt(i, color.setHex(ROOFC[(town() * ROOFC.length) | 0]));
-      if (Math.abs(x) < REACH && Math.abs(z) < REACH) {
+      if (Math.abs(x) < 64 && Math.abs(z) < 110) {
         const turned = Math.abs(Math.sin(ry)) > 0.5, hw = turned ? 2.7 : 3.6, hd = turned ? 3.6 : 2.7;
         solids.push([x - hw, x + hw, z - hd, z + hd]);
       }
     });
 
+    /* culling jarak: rumah utama & rumah padat yang jauh tidak digambar sama sekali; hiasan HD hanya untuk yang dekat */
+    const DETAIL_FAR = 42, DETAIL_NEAR = 38, HOUSE_FAR = 96, HOUSE_NEAR = 90;
+    const houseBase = [walls, roofs, windows, upper, doors, ...(trims || [])];
+    const baseMat = houseBase.map((m) => m.instanceMatrix.array.slice());
+    const mainHouses = mainGroups;
+    const townOn = new Uint8Array(extraHouses.length).fill(1);
+    let lodX = 1e9, lodZ = 1e9, nextView = 0;
+    const viewM = new T.Matrix4(), viewF = new T.Frustum(), hs = new T.Sphere(new T.Vector3(), 5.5);
+    const inView = (f, x, z) => { hs.center.set(x, 2.5, z); return f.intersectsSphere(hs); };
+    const houseLod = (camera, force) => {
+      const cam = camera.position || camera, now = performance.now();
+      if (now >= nextView || force) {
+        nextView = now + 100;
+        // rumah di luar jangkauan atau di luar pandangan kamera tidak digambar (yang dekat tetap ada agar pantulan cermin utuh)
+        const f = camera.projectionMatrix ? viewF.setFromProjectionMatrix(viewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)) : null;
+        const want = (x, z, was) => { const d = Math.hypot(x - cam.x, z - cam.z); return d < 8 || (d < (was ? HOUSE_FAR : HOUSE_NEAR) && (!f || inView(f, x, z))); };
+        for (const g of mainHouses) g.visible = want(g.position.x, g.position.z, g.visible);
+        let changed = false;
+        extraHouses.forEach(([x, z], i) => {
+          const on = want(x, z, townOn[i]) ? 1 : 0;
+          if (on === townOn[i] && !force) return;
+          townOn[i] = on; changed = true;
+          houseBase.forEach((m, k) => { const a = m.instanceMatrix.array; for (let j = i * 16; j < i * 16 + 16; j++) a[j] = on ? baseMat[k][j] : 0; });
+        });
+        if (changed) for (const m of houseBase) m.instanceMatrix.needsUpdate = true;
+      }
+      if (!hdm || (!force && Math.hypot(cam.x - lodX, cam.z - lodZ) < 2)) return;
+      lodX = cam.x; lodZ = cam.z;
+      for (const m of mainDetail) { const d = Math.hypot(m.x - cam.x, m.z - cam.z); m.o.visible = d < (m.o.visible ? DETAIL_FAR : DETAIL_NEAR); }
+      for (const a of detailAt) {
+        const d = Math.hypot(a.x - cam.x, a.z - cam.z), on = d < (a.on ? DETAIL_FAR : DETAIL_NEAR);
+        if (on === a.on && !force) continue;
+        a.on = on; put(details[a.k], a.i, a.x, 0, a.z, a.ry, on ? 1 : 0, on ? 1 : 0, on ? 1 : 0);
+        details[a.k].instanceMatrix.needsUpdate = true;
+      }
+    };
+    houseLod({ x: 0, z: 0 }, true);
     for (const z of [-63.5, -54.5, 54.5, 63.5]) box(108.4, 0.02, z * z > 3000 ? 2 : 2.6, road, 0, -0.025, z);
     for (const s of [-1, 1]) box(2.6, 0.02, 109 - 2.6, road, s * FAR_ROAD.x, -0.025, 0);
 
@@ -249,6 +303,18 @@
     for (const x of [-49, -40, -31, -22, -13, -4, 5, 14, 23, 32, 41, 49]) for (const z of [-72, 72]) treeAt.push([x + town() * 3, z + town() * 2]);
     for (const x of [-49, 49]) for (const z of [-68, -59, -48, -42, 42, 48, 59, 68]) treeAt.push([x + town() * 1.5, z + town() * 2]);
     for (const x of [-57.5, 57.5]) for (let z = -54; z <= 54; z += 7.2) treeAt.push([x, z + town()]);
+    // jalan lingkar luar: pohon di tepi jalan dan kebun di sela-sela
+    for (const sz of [-1, 1]) {
+      for (let x = -52; x <= 52; x += 6.5) treeAt.push([x + town() * 2, sz * (83 + town() * 1.5)]);
+      for (let x = -52; x <= 52; x += 8) for (const z of [97, 101, 110, 119]) treeAt.push([x + town() * 3, sz * (z + town() * 2)]);
+      for (let x = -50; x <= 50; x += 9) treeAt.push([x + town() * 2, sz * (73.2 + town())]); // sisi dalam jalan lingkar luar
+      for (const sx of [-1, 1]) for (let z = 57; z < 78; z += 7.5) treeAt.push([sx * (58.6 + town()), sz * (z + town())]); // tepi luar jalan samping
+    }
+    treeAt.splice(0, treeAt.length, ...treeAt.filter(cleared));
+    // pohon peneduh di kedua sisi jalan penghubung (tidak disaring: memang di dalam area bebas rumah)
+    for (const [ax, off, sz, z0] of [[-4, 3.7, 1, 37], [-6, 2.8, -1, 47]]) {
+      for (let z = z0; z < 73; z += 8) { if (z > 51 && z < 67) continue; for (const s of [-1, 1]) treeAt.push([ax + s * off, sz * z]); }
+    }
     const trunks = instanced(hdm ? hdm.yard.trunk(T, 14, 5) : new T.CylinderGeometry(0.18, 0.26, 1.6, 6).translate(0, 0.8, 0), hdm ? mat(0x5a3a28, { roughness: 0.95, vertexColors: true }) : door, treeAt.length);
     const crowns = instanced(hdm ? hdm.yard.crown(T, 300, 1.6) : new T.ConeGeometry(1.4, 3.4, 7).translate(0, 3, 0), mat(hdm ? 0x2f7a3a : 0x1f5a35, hdm ? { roughness: 0.8, vertexColors: true } : { roughness: 1, flatShading: true }), treeAt.length);
     treeAt.forEach(([x, z], i) => {
@@ -437,9 +503,11 @@
     if (hdm) window.DDGeo.setBevel(true);
 
     /* ----- NPC latar (tanpa tabrakan dan interaksi) ----- */
-    const COUNT = 36, looks = rng(3636);
+    const COUNT = 60, looks = rng(3636);
+    // jalur warga di distrik luar: trotoar dalam dan luar jalan lingkar luar + sisi jalan samping
+    const OUTER_WALKS = [{ x: 52.4, z0: -75.8, z1: 75.8 }, { x: 56.6, z0: -82.6, z1: 82.6 }];
     const npcs = Array.from({ length: COUNT }, (_, i) => {
-      const path = i < 22 ? WALKS[i % 2] : FAR_WALK;
+      const path = i < 22 ? WALKS[i % 2] : i < 36 ? FAR_WALK : OUTER_WALKS[i % 2];
       // karakter yang sama dengan pemain, hanya diacak
       const look = window.DDAvatar.random(looks), body = window.DDAvatar.crowd(T, look);
       root.add(body.mesh);
@@ -525,9 +593,9 @@
       crowd.update(Math.min(dt, 0.1), { active, wet });
       npcs.forEach((n, i) => {
         const { mesh, legs, arms } = n.body, p = n.pose;
-        mesh.visible = !!p;
+        mesh.visible = !!p && Math.hypot(p.x - eye.x, p.z - eye.z) < 110;
         if (n.sprite) n.sprite.visible = false;
-        if (!p) { umbrellas.setMatrixAt(i, noUmbrella); return; }
+        if (!p || !mesh.visible) { umbrellas.setMatrixAt(i, noUmbrella); return; }
         mesh.position.set(p.x, p.y * n.h, p.z); mesh.rotation.set(p.tilt, p.yaw, p.roll); mesh.scale.setScalar(n.h);
         for (const k of [0, 1]) {
           legs[k].rotation.x = p.legX[k]; legs[k].rotation.z = Math.sign(legs[k].position.x) * p.legOut[k];
@@ -680,6 +748,7 @@
           hud.replaceChildren(...parts.flatMap((v, i) => DDIcon.label(['grass', 'rock', 'clock', 'cloud'][i], v + (i < parts.length - 1 ? '\u2003' : ''))));
         }
         if (lounge) return;
+        houseLod(camera);
         if ((skyAt -= dt) <= 0) { skyAt = 5; paint(); }
         if ((fitAt -= dt) <= 0) { fitAt = 1; refit(); rain.fit(); snow.fit(); }
         age += dt; rain.update(dt, age); snow.update(dt, age);

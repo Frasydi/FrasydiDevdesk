@@ -4,6 +4,7 @@
   const SIDES = ['n', 's', 'w', 'e'], OPP = { n: 's', s: 'n', w: 'e', e: 'w' };
   const SHAPES = ['pelana', 'limas', 'datar', 'kubah'], MATS = ['genteng', 'seng', 'kayu', 'beton', 'polos'], FLOORS = ['keramik', 'kayu', 'beton', 'karpet'];
   const MIN = 3, MAX = 14, LIM = 24, YARD = 26;
+  const St = typeof module !== 'undefined' && module.exports ? require('./stairs.js') : window.DDStairs;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const snap = (v) => Math.round(v * 2) / 2;
 
@@ -25,7 +26,8 @@
     if (w < MIN || d < MIN) return 'Terlalu kecil (minimal ' + MIN + ' × ' + MIN + ' m)';
     if (w > MAX || d > MAX) return 'Terlalu besar (maksimal ' + MAX + ' × ' + MAX + ' m)';
     if (Math.max(-rect.x0, rect.x1, -rect.z0, rect.z1) > LIM) return 'Di luar lahan rumah';
-    if (rooms.some((o) => overlaps(rect, o))) return 'Bertumpuk dengan ' + (rooms.find((o) => overlaps(rect, o)).name || 'ruangan lain');
+    const hit = rooms.find((o) => !o.on && overlaps(rect, o));
+    if (hit) return 'Bertumpuk dengan ' + (hit.name || 'ruangan lain');
     return '';
   }
 
@@ -33,7 +35,7 @@
   function attach(rect, rooms) {
     let best = null;
     rooms.forEach((p) => {
-      if (p.open) return;
+      if (p.open || p.on) return;
       SIDES.forEach((side) => {
         const P = wallInfo(p, side), C = wallInfo(rect, OPP[side]);
         if (Math.abs(P.v - C.v) > 0.06) return;
@@ -60,13 +62,33 @@
   }
 
   /* ---------- rooftop: tangga luar di sepanjang satu dinding, naik ke atap datar ---------- */
-  const deckY = (r) => r.h + 0.29;
+  const MAXUP = 2, INSET = 1.5, FLOOR_H = 3; // lantai di atas tanah: paling banyak 2 (total 3 lantai)
+  const deckY = (r) => (r.y0 || 0) + r.h + 0.29;
+  // lantai bertingkat: ruangan on berdiri di dek ruangan di bawahnya. y0 dan kids diturunkan dari sini, tidak disimpan
+  function levels(rooms) {
+    const by = new Map(rooms.map((r) => [r.id, r]));
+    const depth = (r) => { let d = 0, c = r; while (c.on && d <= MAXUP) { c = by.get(c.on); if (!c) return -1; d++; } return d; };
+    rooms.forEach((r) => { if (r.on) { const d = depth(r); if (d < 0 || d > MAXUP) delete r.on; } });
+    const y0 = (r) => { if (!r.on) return 0; const p = by.get(r.on); return y0(p) + p.h + 0.29; };
+    rooms.forEach((r) => { const v = y0(r); if (v) r.y0 = v; else delete r.y0; delete r.kids; delete r.kidsIn; if (!r.on) delete r.ind; });
+    rooms.forEach((r) => { if (r.on) { const p = by.get(r.on); p.kids = true; if (r.ind) p.kidsIn = true; } });
+    rooms.forEach((r) => { if (r.open || r.stairs || (r.istairs && !r.istairs.length)) delete r.istairs; });
+    return rooms;
+  }
+  // lantai yang bisa dipilih kamera bebas: tanah lalu tiap dek (lantai atas atau rooftop), urut dari bawah; up = id ruangan pemilik dek itu
+  function camLevels(rooms) {
+    const out = [{ up: null, y: 0 }], add = (r) => { const y = deckY(r); if (!out.some((l) => Math.abs(l.y - y) < 0.05)) out.push({ up: r.id, y }); };
+    rooms.forEach((r) => { const P = r.on && rooms.find((o) => o.id === r.on); if (P) add(P); });
+    rooms.forEach((r) => { if (r.stairs) add(r); });
+    return out.sort((a, b) => a.y - b.y);
+  }
+  const depthOf = (r, rooms) => { let d = 0; for (let c = r; c.on && d <= MAXUP; d++) c = rooms.find((o) => o.id === c.on) || {}; return d; };
   // batas tinggi per ruangan; ruang utama minimal 4 m karena banyak panel menempel di dindingnya
   const H_MIN = 2.5, H_MAX = 10;
   const clampH = (v, main) => Math.min(H_MAX, Math.max(main ? 4 : H_MIN, Math.round((+v || 4) * 2) / 2));
   function stairSpec(r) {
     const W = wallInfo(r, r.stairs), len = Math.min(W.hi - W.lo, Math.max(2.6, r.h * 1.2));
-    return { W, len, run: len - 1.1, top: deckY(r), out: -(W.ax === 'z' ? W.nz : W.nx) };
+    return { W, len, run: len - 1.1, base: r.y0 || 0, top: deckY(r), out: -(W.ax === 'z' ? W.nz : W.nx) };
   }
   // u = jarak sepanjang dinding dari ujung bawah tangga, d = jarak ke luar dari dinding
   function local(S, x, z) {
@@ -74,49 +96,150 @@
     return { u: (W.ax === 'z' ? x : z) - W.lo, d: ((W.ax === 'z' ? z : x) - W.v) * S.out };
   }
   function pickStairs(r, rooms, avoid = []) {
+    const P = r.on ? rooms.find((o) => o.id === r.on) : null;
+    if (r.on && !P) return '';
     return ['e', 'w', 's', 'n'].find((s) => {
       if (avoid.includes(s) || (r.door && r.door.side === s) || (r.link && OPP[r.link.side] === s)) return false;
       const S = stairSpec({ ...r, stairs: s }), W = S.W, a = W.v, b = W.v + S.out * 1.5, u0 = W.lo - 0.8, u1 = W.lo + S.len + 0.3;
       const strip = W.ax === 'z' ? { x0: u0, x1: u1, z0: Math.min(a, b), z1: Math.max(a, b) } : { x0: Math.min(a, b), x1: Math.max(a, b), z0: u0, z1: u1 };
-      if (Math.max(-strip.x0, strip.x1, -strip.z0, strip.z1) > YARD) return false;
+      // tangga lantai atas harus utuh di atas dek ruangan di bawahnya
+      if (P) { if (strip.x0 < P.x0 - 0.001 || strip.x1 > P.x1 + 0.001 || strip.z0 < P.z0 - 0.001 || strip.z1 > P.z1 + 0.001) return false; }
+      else if (Math.max(-strip.x0, strip.x1, -strip.z0, strip.z1) > YARD) return false;
       // ruangan yang menempel ke dinding ini (termasuk di ujung atas tangga) membatalkan sisi tersebut
-      return !rooms.some((o) => o !== r && o.id !== r.id && overlaps(strip, o));
+      return !rooms.some((o) => o !== r && o.id !== r.id && (o.on || null) === (r.on || null) && overlaps(strip, o));
     }) || '';
   }
   const inSolid = (S, l) => l.u > 0.2 && l.u < S.len + 0.3 && l.d > 0 && l.d < 1.4;
-  const stairSolid = (x, z, rooms) => rooms.some((r) => r.stairs && (() => { const S = stairSpec(r); return inSolid(S, local(S, x, z)); })());
+  const stairSolid = (x, z, rooms) => rooms.some((r) => r.stairs && !r.on && (() => { const S = stairSpec(r); return inSolid(S, local(S, x, z)); })());
   function onDeck(r, x, z) {
-    // sisi di seberang tangga dipakai dekorasi (bangku, meja, lampu)
-    const m = (s) => (s === OPP[r.stairs] ? 1.35 : 0.35);
+    // sisi di seberang tangga dipakai dekorasi (bangku, meja, lampu), kecuali bila ada lantai di atasnya
+    const m = (s) => (s === OPP[r.stairs] && !r.kids ? 1.35 : 0.35);
     return x >= r.x0 + m('w') && x <= r.x1 - m('e') && z >= r.z0 + m('n') && z <= r.z1 - m('s');
   }
-  // satu langkah pemain terkait tangga/rooftop: {up, y} boleh, null terhalang, undefined = aturan lantai biasa
-  function stairStep(up, px, pz, x, z, rooms) {
-    if (!up) {
-      for (const r of rooms) {
-        if (!r.stairs) continue;
-        const S = stairSpec(r), l = local(S, x, z);
-        if (!inSolid(S, l)) continue;
-        const from = local(S, px, pz), wide = (d) => d >= 0.5 && d <= 1.15;
-        if (inSolid(S, from)) continue; // tangga dibangun di tempat pemain berdiri: biarkan keluar
-        return from.u <= 0.2 && l.u < 0.8 && wide(l.d) ? { up: r.id, y: clamp(l.u / S.run, 0, 1) * S.top } : null;
-      }
-      return undefined;
+  // dinding ruangan atas: 'in' di dalam, 'wall' di dinding (tanpa celah pintu), null di luar
+  function wallZone(c, x, z, sibs) {
+    const M = 0.3;
+    if (x <= c.x0 - M || x >= c.x1 + M || z <= c.z0 - M || z >= c.z1 + M) return null;
+    if (x > c.x0 + M && x < c.x1 - M && z > c.z0 + M && z < c.z1 - M) return 'in';
+    const doors = [];
+    if (c.door) doors.push(c.door);
+    if (c.link && c.link.a !== c.on) doors.push({ side: OPP[c.link.side], c: c.link.c });
+    if (sibs) sibs.forEach((o) => { if (o !== c && o.link && o.link.a === c.id) doors.push({ side: o.link.side, c: o.link.c }); });
+    for (const d of doors) {
+      const W = wallInfo(c, d.side), along = W.ax === 'z' ? x : z, across = W.ax === 'z' ? z : x;
+      if (Math.abs(across - W.v) < M && Math.abs(along - d.c) < 0.7) return 'in';
     }
-    const r = rooms.find((o) => o.id === up);
-    if (!r || !r.stairs) return { up: null, y: 0 };
-    const S = stairSpec(r), l = local(S, x, z), lane = l.d >= 0.5 && l.d <= 1.15;
-    if (onDeck(r, x, z)) return { up, y: S.top };
-    if (l.u >= S.run && l.u <= S.len - 0.05 && l.d >= -0.5 && l.d <= 0.5) return { up, y: S.top };
-    if (lane && l.u > 0.2 && l.u <= S.len - 0.05) return { up, y: clamp(l.u / S.run, 0, 1) * S.top };
-    if (lane && l.u <= 0.2 && l.u > -0.6) return { up: null, y: 0 };
+    return 'wall';
+  }
+  // pemain sedang di tangga dalam r atau di lantai atasnya
+  function indoorStep(r, px, pz, x, z, rooms) {
+    const list = r.istairs.map((ist) => St.spec(r, ist)), S0 = list[0], rise = S0.top - S0.base;
+    const at = list.find((S) => St.inFp(S, St.toLocal(S, x, z))), was = list.find((S) => St.inFp(S, St.toLocal(S, px, pz)));
+    if (at) {
+      const S = at, t = St.prog(S, St.toLocal(S, x, z)), inF = was === S;
+      if (t == null || (!inF && t < 0.85)) return null;
+      const tf = inF ? St.prog(S, St.toLocal(S, px, pz)) : null;
+      return tf != null && Math.abs(t - tf) > 0.3 ? null : { up: r.id, y: S.base + t * rise };
+    }
+    if (was) {
+      const tf = St.prog(was, St.toLocal(was, px, pz));
+      if (tf != null && tf < 0.2) return x > r.x0 + 0.25 && x < r.x1 - 0.25 && z > r.z0 + 0.25 && z < r.z1 - 0.25 ? { up: r.on || null, y: S0.base } : null;
+      if (tf == null || tf <= 0.8) return null;
+    }
+    const S = S0;
+    const kids = rooms.filter((c) => c.on === r.id);
+    let wall = false;
+    for (const c of kids) {
+      const zn = wallZone(c, x, z, kids);
+      if (zn === 'in') return { up: r.id, y: S.top };
+      if (zn) wall = true;
+    }
+    if (wall) return null;
+    // tanpa lantai di atasnya: atap kosong yang bisa dipijak
+    if (!rooms.some((c) => c.on === r.id) && x > r.x0 + 0.35 && x < r.x1 - 0.35 && z > r.z0 + 0.35 && z < r.z1 - 0.35) return { up: r.id, y: S.top };
     return null;
   }
-
+  // tangga dalam + lantai atas seluas ruangan: {rect, h, ist} atau {err}
+  function addIndoor(parent, rooms, v, holes, extraAvoid) {
+    if (parent.open) return { err: 'Ruangan terbuka tidak bisa diberi lantai atas' };
+    if (parent.stairs) return { err: 'Ruangan ini sudah punya tangga atap' };
+    if (!Number.isInteger(v) || v < 0 || v >= St.VARIANTS.length) return { err: 'Model tangga tidak dikenal' };
+    const kid = rooms.find((o) => o.on === parent.id);
+    if (kid && !kid.ind) return { err: 'Sudah ada lantai di atasnya' };
+    if (!kid && depthOf(parent, rooms) >= MAXUP) return { err: 'Maksimal ' + (MAXUP + 1) + ' lantai' };
+    const gp = parent.on && parent.ind ? rooms.find((o) => o.id === parent.on) : null;
+    const avoid = (gp ? St.holesOf(gp) : []).concat(St.holesOf(parent), extraAvoid || []);
+    const ist = St.pick(parent, v, holes || {}, avoid);
+    if (!ist) return { err: 'Ruangan terlalu sempit untuk tangga ini (coba model lain)' };
+    return { rect: { x0: parent.x0, x1: parent.x1, z0: parent.z0, z1: parent.z1 }, h: FLOOR_H, ist, kid };
+  }
+  // tangga dalam bebas `ist` di ruangan r (abaikan `skip` yang sedang digeser): teks alasan bila tidak boleh, '' bila boleh
+  function stairProblem(r, rooms, ist, skip) {
+    if (r.open) return 'Teras tidak bisa diberi lantai atas';
+    if (r.stairs) return 'Ruangan ini sudah punya tangga atap';
+    const kid = rooms.find((o) => o.on === r.id);
+    if (kid && !kid.ind) return 'Sudah ada lantai di atasnya';
+    if (!kid && depthOf(r, rooms) >= MAXUP) return 'Maksimal ' + (MAXUP + 1) + ' lantai';
+    if (!(r.istairs || []).includes(skip) && (r.istairs || []).length >= St.MAX_PER_ROOM) return 'Maksimal ' + St.MAX_PER_ROOM + ' tangga per ruangan';
+    const H = St.spec(r, ist).hole, m = 0.08;
+    if (H.x0 < r.x0 + 0.05 || H.x1 > r.x1 - 0.05 || H.z0 < r.z0 + 0.05 || H.z1 > r.z1 - 0.05) return 'Tangga keluar dari ruangan';
+    const gp = r.on && r.ind ? rooms.find((o) => o.id === r.on) : null;
+    const others = (r.istairs || []).filter((o) => o !== skip).map((o) => St.spec(r, o).hole)
+      .concat(gp ? St.holesOf(gp) : [], rooms.filter((o) => o.on === r.id && o.ind).flatMap((o) => St.holesOf(o)));
+    return others.some((q) => H.x0 < q.x1 + m && H.x1 > q.x0 - m && H.z0 < q.z1 + m && H.z1 > q.z0 - m) ? 'Menabrak tangga lain' : '';
+  }
+  // satu langkah pemain terkait tangga/rooftop: {up, y} boleh, null terhalang, undefined = aturan lantai biasa
+  // up = ruangan yang dek/tangganya sedang dipijak; di dalam ruangan atas up tetap ruangan di bawahnya
+  function stairStep(up, px, pz, x, z, rooms) {
+    for (const r of rooms) {
+      if (!r.istairs || (r.on || null) !== (up || null)) continue;
+      for (const ist of r.istairs) {
+        const S = St.spec(r, ist), l = St.toLocal(S, x, z);
+        if (!St.inFp(S, l) || St.inFp(S, St.toLocal(S, px, pz))) continue;
+        const t = St.prog(S, l);
+        return t != null && t < 0.12 ? { up: r.id, y: S.base + t * (S.top - S.base) } : null;
+      }
+    }
+    for (const r of rooms) {
+      if (!r.stairs || (r.on || null) !== (up || null)) continue;
+      const S = stairSpec(r), l = local(S, x, z);
+      if (!inSolid(S, l)) continue;
+      const from = local(S, px, pz), wide = (d) => d >= 0.5 && d <= 1.15;
+      if (inSolid(S, from)) continue; // tangga dibangun di tempat pemain berdiri: biarkan keluar
+      return from.u <= 0.2 && l.u < 0.8 && wide(l.d) ? { up: r.id, y: S.base + clamp(l.u / S.run, 0, 1) * (S.top - S.base) } : null;
+    }
+    if (!up) return undefined;
+    const r = rooms.find((o) => o.id === up);
+    if (r && r.istairs && r.istairs.length) return indoorStep(r, px, pz, x, z, rooms);
+    if (!r || !r.stairs) return { up: null, y: 0 };
+    const S = stairSpec(r), l = local(S, x, z), lane = l.d >= 0.5 && l.d <= 1.15;
+    for (const c of rooms) {
+      if (c.on !== up) continue;
+      const z0 = wallZone(c, x, z);
+      if (z0 === 'in') return { up, y: S.top };
+      if (z0) return null;
+    }
+    if (onDeck(r, x, z)) return { up, y: S.top };
+    if (l.u >= S.run && l.u <= S.len - 0.05 && l.d >= -0.5 && l.d <= 0.5) return { up, y: S.top };
+    if (lane && l.u > 0.2 && l.u <= S.len - 0.05) return { up, y: S.base + clamp(l.u / S.run, 0, 1) * (S.top - S.base) };
+    if (lane && l.u <= 0.2 && l.u > -0.6) return { up: r.on || null, y: S.base };
+    return null;
+  }
+  // lantai baru di atas dek `parent` (tangganya harus sudah ada): kotak mundur 1,5 m dari tepi dan pintu terbuka di sisi tangga
+  function addFloor(parent, rooms) {
+    if (!parent.stairs) return { err: 'Atap belum punya tangga' };
+    if (depthOf(parent, rooms) >= MAXUP) return { err: 'Maksimal ' + (MAXUP + 1) + ' lantai' };
+    if (rooms.some((o) => o.on === parent.id)) return { err: 'Sudah ada lantai di atasnya' };
+    const rect = { x0: parent.x0 + INSET, x1: parent.x1 - INSET, z0: parent.z0 + INSET, z1: parent.z1 - INSET };
+    if (rect.x1 - rect.x0 < MIN || rect.z1 - rect.z0 < MIN) return { err: 'Atap terlalu sempit untuk lantai baru (minimal ' + (MIN + 2 * INSET) + ' × ' + (MIN + 2 * INSET) + ' m)' };
+    const S = stairSpec(parent), W = wallInfo(rect, parent.stairs);
+    const c = clamp(S.W.lo + (S.run + S.len) / 2, W.lo + 0.9, W.hi - 0.9);
+    return { rect, h: FLOOR_H, door: { side: parent.stairs, c } };
+  }
   // urutan animasi: lantai → dinding → atap
   const stage = (t) => ({ floor: clamp(t / 0.8, 0, 1), walls: clamp((t - 0.8) / 1.6, 0, 1), roof: clamp((t - 2.4) / 1, 0, 1), done: t >= 3.4 });
 
-  const pure = { SIDES, OPP, SHAPES, MATS, FLOORS, snap, wallInfo, aimPoint, rectFrom, check, attach, doorSide, normRoof, deckY, clampH, stairSpec, pickStairs, stairSolid, stairStep, onDeck, stage };
+  const pure = { SIDES, OPP, SHAPES, MATS, FLOORS, snap, wallInfo, aimPoint, rectFrom, check, attach, doorSide, normRoof, deckY, clampH, stairSpec, pickStairs, stairSolid, stairStep, onDeck, wallZone, levels, camLevels, addFloor, addIndoor, stairProblem, levelOf: depthOf, stage, FLOOR_H, MAXUP };
   if (typeof module !== 'undefined' && module.exports) { module.exports = pure; return; }
 
   /* ---------- tekstur & material atap ---------- */
@@ -148,7 +271,7 @@
   /* ---------- dek rooftop + tangga ---------- */
   let deckMats = null;
   function deckGroup(T, r) {
-    const g = new T.Group(), S = stairSpec(r), W = S.W, top = S.top;
+    const g = new T.Group(), S = stairSpec(r), W = S.W, top = S.top - S.base;
     const m = (color, extra) => new T.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
     deckMats = deckMats || [m(0x9a6b43), m(0x4a3322), m(0xd9dee8, { metalness: 0.6, roughness: 0.35 }), m(0x2f6f8a), m(0xffd98a, { emissive: 0xffc861, emissiveIntensity: 1.6 })];
     const [wood, dark, metal, cloth, glow] = deckMats;
@@ -167,6 +290,7 @@
     sbox(S.run, S.len, 1.3, 1.35, top + 0.95, top + 1, metal);
     [S.run, S.len - 0.05].forEach((u) => { sbox(u, u + 0.05, 1.3, 1.35, 0, top + 1, dark); });
     // lantai dek & pagar keliling, dengan celah di bordes tangga
+    g.userData.deck = g.children.length; // anak sebelum indeks ini = tangga luar
     const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
     box(r.x1 - r.x0, 0.04, r.z1 - r.z0, wood, cx, top - 0.02, cz);
     SIDES.forEach((s) => {
@@ -179,6 +303,7 @@
         for (let i = 0; i <= k; i++) { const u = a + ((b - a) * i) / k; box(0.07, 1.02, 0.07, dark, E.ax === 'z' ? u : v, top + 0.51, E.ax === 'z' ? v : u); }
       });
     });
+    if (r.kids) return g;
     // sudut nongkrong di seberang tangga: bangku, meja, dan lampu gantung
     const F = wallInfo(r, OPP[r.stairs]), inward = F.ax === 'z' ? F.nz : F.nx, mid = (F.lo + F.hi) / 2, long = Math.min(2.2, F.hi - F.lo - 0.8);
     const at = (w, h, d, mat, u, v, y) => box(F.ax === 'z' ? w : d, h, F.ax === 'z' ? d : w, mat, F.ax === 'z' ? u : F.v + inward * v, top + y, F.ax === 'z' ? F.v + inward * v : u);
@@ -270,9 +395,11 @@
       row('Bahan', select(MATS, draft.roof.mat, (v) => { draft.roof.mat = v; }), color(draft.roof.color, (v) => { draft.roof.color = v; })),
       row('Atap kaca', glassIn), row('Rooftop + tangga', deckIn),
       btn('Pasang atap ini ke ruangan tempatku berdiri', () => { const err = ctx.roofHere({ ...draft.roof }, draft.deck); ctx.note(err || 'Atap diganti'); }),
+      el('div', 'bb-head', 'Lantai bertingkat (maks. 3)'),
+      btn('Tambah lantai di atas ruangan tempatku berdiri (tangga dalam dari katalog furnitur)', () => { const err = ctx.floorHere(); ctx.note(err || 'Lantai baru siap: naik lewat tangga'); if (err) ctx.sfx.bump(); }),
       buildBtn,
       el('div', 'eb-row', btn('Batalkan cetak biru', () => cancel()), btn('Selesai (X)', () => stop())),
-      el('div', 'eb-hint', 'Klik: sudut 1 lalu sudut 2 · Scroll: atur jarak (0: ikut pandangan) · [ ]: tinggi · klik kanan: batal · Esc: lepas mouse untuk memakai panel'));
+      el('div', 'eb-hint', 'Klik: sudut 1 lalu sudut 2 · Scroll: atur jarak (0: ikut pandangan) · [ ]: tinggi · klik kanan: batal · Esc: lepas mouse untuk memakai panel · K: pandangan orang pertama / kamera (seret: putar, scroll: zoom, WASD: geser, PgUp/PgDn: ganti lantai)'));
     document.body.append(panel);
 
     function changed() {
@@ -282,7 +409,11 @@
     }
     changed();
 
-    function cursor() { const p = ctx.player(); return aimPoint(p.x, p.z, p.fy + p.ey, p.yaw, p.pitch, dist); }
+    function cursor() {
+      const g = ctx.aim && ctx.aim();
+      if (g) return { x: snap(g.x), z: snap(g.z), d: g.d };
+      const p = ctx.player(); return aimPoint(p.x, p.z, p.fy + p.ey, p.yaw, p.pitch, dist);
+    }
     function start() { if (active) return; active = true; a = plan = null; dist = null; panel.classList.add('on'); changed(); ctx.sfx.open(); }
     function stop() { if (!active) return; active = false; a = plan = null; clearHolo(); holo.visible = false; panel.classList.remove('on'); ctx.changed(); ctx.sfx.close(); }
     function cancel() { a = plan = null; dist = null; clearHolo(); ctx.changed(); }
@@ -362,7 +493,7 @@
           o = { mesh: new T.LineSegments(geo, rainMat), drops: Array.from({ length: 220 }, () => [Math.random(), Math.random() * 5, Math.random()]) };
           o.mesh.frustumCulled = false; scene.add(o.mesh); rains.set(r, o);
         }
-        const pos = o.mesh.geometry.attributes.position, base = r.h + (r.stairs ? 0.3 : 0.16);
+        const pos = o.mesh.geometry.attributes.position, base = (r.y0 || 0) + r.h + (r.stairs ? 0.3 : 0.16);
         o.drops.forEach((d, i) => {
           d[1] = (d[1] - dt * 9 + 5) % 5;
           const x = r.x0 + d[0] * (r.x1 - r.x0), z = r.z0 + d[2] * (r.z1 - r.z0);
@@ -402,5 +533,5 @@
     return { start, stop, click, cancel, wheel, key, update, applyAnim, get active() { return active; }, get building() { return anim && anim.id; } };
   }
 
-  window.DDBuild = { ...pure, roofMaterials, deckGroup, create };
+  window.DDBuild = { ...pure, roofMaterials, deckGroup, create, indoorGroup: (T, r, ist) => St.build(T, r, ist) };
 })();

@@ -91,6 +91,28 @@ test('rasterisasi oklusi menandai hanya sel layar yang tertutup dari kamera', ()
   assert.strictEqual(run(V(-9, -0.1, 2), V(9, -0.1, 2), V(0, -0.1, 8), 0), '00001111');
 });
 
+test('target cermin mengikuti ukuran di layar tanpa bolak-balik di perbatasan', () => {
+  assert.strictEqual(P.mirrorHeight(180, 1536, 1536), 384);
+  assert.strictEqual(P.mirrorHeight(900, 384, 1536), 1536);
+  // sedikit di bawah batas: tetap; jauh di bawah: turun
+  assert.strictEqual(P.mirrorHeight(590, 1536, 1536), 1536);
+  assert.strictEqual(P.mirrorHeight(400, 1536, 1536), 768);
+});
+
+test('portal clipping: benda di luar bingkai pintu tidak dirender', () => {
+  const cam = new T.PerspectiveCamera(70, 1, 0.05, 100); cam.updateMatrixWorld(); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+  const door = (x) => P.screenRect(cam, [[x - 0.5, -1, -3], [x + 0.5, -1, -3], [x + 0.5, 1, -3], [x - 0.5, 1, -3]]);
+  const at = (x, z = -6) => new T.Box3(new T.Vector3(x - 0.3, -0.3, z - 0.3), new T.Vector3(x + 0.3, 0.3, z + 0.3));
+  const rects = [door(0)];
+  assert.strictEqual(P.seenThrough(cam, at(0), rects), true);
+  assert.strictEqual(P.seenThrough(cam, at(3), rects), false);
+  assert.strictEqual(P.seenThrough(cam, at(0, 6), rects), false);
+  assert.strictEqual(door(20), null);
+  // kusen yang sebagian di belakang kamera tetap dipotong benar, bukan dianggap selayar
+  const side = P.screenRect(cam, [[1, -1, 1], [1, -1, -3], [1, 1, -3], [1, 1, 1]]);
+  assert.ok(side[0] > 0.4, String(side));
+});
+
 test('resolusi adaptif turun saat berat, pulih di 60Hz, dan menunda bila gagal', () => {
   const s = P.createResScaler({ min: 0.75, max: 1.5 });
   let now = 0;

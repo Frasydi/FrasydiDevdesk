@@ -62,3 +62,48 @@ test('animasi bangun berurutan: lantai, dinding, atap', () => {
   assert.strictEqual(B.stage(2).roof, 0);
   assert.strictEqual(B.stage(3.4).done, true);
 });
+
+test('lantai bertingkat: tinggi, tangga, dinding dan batas tiga lantai', () => {
+  const rooms = [{ id: 'r0', x0: -8, x1: 8, z0: -6, z1: 6, h: 5, stairs: 'e', roof: { shape: 'datar' } }];
+  B.levels(rooms);
+  const f = B.addFloor(rooms[0], rooms);
+  assert.deepStrictEqual(f.rect, { x0: -6.5, x1: 6.5, z0: -4.5, z1: 4.5 });
+  assert.strictEqual(f.door.side, 'e');
+  const up1 = { id: 'u1', name: 'Lantai 2', ...f.rect, h: f.h, on: 'r0', door: f.door, noDoor: true };
+  rooms.push(up1); B.levels(rooms);
+  assert.ok(Math.abs(up1.y0 - 5.29) < 1e-9 && rooms[0].kids);
+  assert.ok(Math.abs(B.deckY(up1) - (5.29 + 3 + 0.29)) < 1e-9);
+  assert.strictEqual(B.check({ x0: -5, x1: -1, z0: -3, z1: 0 }, rooms), 'Bertumpuk dengan ' + (rooms[0].name || 'ruangan lain'));
+  assert.strictEqual(B.addFloor(rooms[0], rooms).err, 'Sudah ada lantai di atasnya');
+  // dinding lantai atas menghalangi dari dek, kecuali di celah pintu
+  const deck = (x, z) => B.stairStep('r0', x, z, x, z, rooms);
+  assert.strictEqual(B.stairStep('r0', -7.2, 0, -6.6, 0, rooms), null);
+  assert.deepStrictEqual(B.stairStep('r0', 6.8, f.door.c, 6.3, f.door.c, rooms), { up: 'r0', y: rooms[0].h + 0.29 });
+  assert.deepStrictEqual(deck(0, 0), { up: 'r0', y: 5.29 });
+  // tangga ke lantai 3 mulai dari dek lantai 2 dan turun kembali ke dek lantai 2
+  up1.stairs = B.pickStairs(up1, rooms);
+  assert.ok(up1.stairs && up1.stairs !== 'e');
+  const S = B.stairSpec(up1), at = (u, d) => (S.W.ax === 'z' ? [S.W.lo + u, S.W.v + S.out * d] : [S.W.v + S.out * d, S.W.lo + u]);
+  assert.strictEqual(S.base, 5.29);
+  assert.deepStrictEqual(B.stairStep('r0', ...at(0.1, 0.8), ...at(0.3, 0.8), rooms), { up: 'u1', y: 5.29 + (0.3 / S.run) * (S.top - 5.29) });
+  assert.deepStrictEqual(B.stairStep('u1', ...at(0.3, 0.8), ...at(0, 0.8), rooms), { up: 'r0', y: 5.29 });
+  rooms.push({ id: 'u2', ...B.addFloor(up1, rooms).rect, h: 3, on: 'u1' }); B.levels(rooms);
+  assert.ok(rooms[2].y0 > rooms[1].y0);
+  rooms[2].stairs = 'e';
+  assert.strictEqual(B.addFloor(rooms[2], rooms).err, 'Maksimal 3 lantai');
+  // ruangan yatim kehilangan induknya
+  rooms.splice(0, 1); B.levels(rooms); assert.ok(!rooms[0].on && !rooms[0].y0);
+});
+
+test('kamera bebas memilih lantai: tanah, dek lantai atas, lalu rooftop, tanpa dobel', () => {
+  const rooms = [{ ...home }, { id: 'r1', x0: -8, x1: 8, z0: -6, z1: 6, h: 3, on: 'r0' }, { id: 'r2', x0: -4, x1: 4, z0: -3, z1: 3, h: 3, on: 'r0' }];
+  B.levels(rooms);
+  let L = B.camLevels(rooms);
+  assert.deepStrictEqual(L.map((l) => l.up), [null, 'r0']);
+  assert.ok(Math.abs(L[1].y - rooms[1].y0) < 0.01);
+  rooms[1].stairs = 'e';
+  L = B.camLevels(rooms);
+  assert.deepStrictEqual(L.map((l) => l.up), [null, 'r0', 'r1']);
+  assert.ok(L[2].y > L[1].y);
+  assert.deepStrictEqual(B.camLevels([{ ...home }]).map((l) => l.up), [null]);
+});

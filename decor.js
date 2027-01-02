@@ -56,8 +56,9 @@
   const imgCache = new Map();
   const loadImg = (src) => imgCache.get(src) || new Promise((res, rej) => { const i = new Image(); i.onload = () => { imgCache.set(src, i); res(i); }; i.onerror = rej; i.src = src; });
 
-  async function compose(name, cfg) {
-    const [W, H] = DDRoom.size[name], aspect = W / H;
+  const compose = (name, cfg) => composeAt(DDRoom.size[name][0], DDRoom.size[name][1], cfg);
+  async function composeAt(W, H, cfg) {
+    const aspect = W / H;
     if (!cfg) return null;
     if (cfg.type === 'color') return { color: cfg.color || '#363d5a' };
     if (cfg.type === 'preset') {
@@ -80,7 +81,11 @@
   }
 
   const room = {};
-  let sel = 'back', saveT = 0;
+  // ruangan lain: wallpaper per dinding dalam (disimpan bersama data rumah)
+  const WALLS = [['n', 'Dinding belakang'], ['w', 'Dinding kiri'], ['e', 'Dinding kanan'], ['s', 'Dinding depan'], ['*', 'Semua dinding']];
+  let rsel = null, sel = 'back', saveT = 0;
+  const wallsApi = () => (window.DDRoom && DDRoom.walls) || null;
+  const roomWall = () => { const r = wallsApi() && DDRoom.walls.list().find((x) => x.id === rsel); return r ? (r.ws[sel === '*' ? 'n' : sel] || (sel === '*' ? Object.values(r.ws)[0] : null) || null) : null; };
   const persist = () => { clearTimeout(saveT); saveT = setTimeout(() => store && store.set({ [KEY]: room }), 300); };
   let remote = null; // tampilan rumah host saat bertamu, tidak pernah disimpan
   const surfCfg = (name) => (remote ? remote.room : room)[name];
@@ -95,6 +100,14 @@
   const applyH = (v) => { roomH = v; if (window.DDRoom && DDRoom.height) { DDRoom.height(v); roomH = DDRoom.roomHeight; photoSync(); clearTimeout(rcT); rcT = setTimeout(applyAll, 250); } };
   ['dd:house-reset', 'dd:room-height'].forEach((ev) => addEventListener(ev, () => { roomH = DDRoom.roomHeight; photoSync(); clearTimeout(rcT); rcT = setTimeout(applyAll, 250); if (store) store.set({ [HKEY]: roomH }); }));
   const SKEY = 'sign'; let signT = 0, signText = '';
+  // reset rumah: dekor ruang utama (wallpaper/lantai), foto dinding, dan papan nama ikut kembali ke bawaan
+  addEventListener('dd:house-reset', () => {
+    Object.keys(room).forEach((k) => delete room[k]); persist();
+    photos = []; psel = null; photoSave(); photoSync();
+    signText = ''; applySign(''); if (store) store.set({ [SKEY]: '' });
+    if (window.DDRoom && DDRoom.photos) DDRoom.photos.select(null);
+    rsel = null; sel = 'back'; drawPhotos(); draw();
+  });
   const applySign = (t) => { if (window.DDRoom && DDRoom.sign) DDRoom.sign(t); };
   const applyAll = () => Promise.all(SURF.map(([n]) => applySurface(n)));
 
@@ -184,7 +197,7 @@
 
   function draw() {
     el.textContent = '';
-    if (window.DDRoom && DDRoom.edit) el.append(h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.edit.start() }, ...DDIcon.label('wrench', 'Edit tata letak ruangan')), h('span', { class: 'muted' }, 'Pindah/putar objek, tambah meja, kursi, sofa, rak, karpet')), h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.house.open() }, ...DDIcon.label('house', 'Atur rumah')), h('span', { class: 'muted' }, 'Mode bangun (X), atap, dinding luar, jendela & pintu')));
+    if (window.DDRoom && DDRoom.edit) el.append(h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.edit.start() }, ...DDIcon.label('wrench', 'Edit tata letak ruangan')), h('span', { class: 'muted' }, 'Pindah/putar objek, tambah meja, kursi, sofa, rak, karpet')), h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.house.open() }, ...DDIcon.label('house', 'Atur rumah')), h('span', { class: 'muted' }, 'Mode bangun (X), atap, dinding luar, pintu')));
     if (window.DDRoom && DDRoom.playerEdit) el.append(h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.playerEdit.start() }, ...DDIcon.label('user', 'Edit pemain')), h('span', { class: 'muted' }, 'Ubah tampilan karakter dengan pratinjau langsung')));
     if (window.DDRoom && DDRoom.catEdit) el.append(h('div', { class: 'dc-row' }, h('button', { class: 'on', onclick: () => DDRoom.catEdit.start() }, ...DDIcon.label('user', 'Dandani kucing')), h('span', { class: 'muted' }, 'Motif & warna bulu, bentuk badan, telinga, ekor, mata, topi, baju, sayap')));
     const sign = h('input', { type: 'text', maxlength: 28, placeholder: 'My Dev Desk', value: signText, oninput: () => { signText = sign.value; applySign(signText); clearTimeout(signT); signT = setTimeout(() => store && store.set({ [SKEY]: signText }), 300); } });
@@ -194,8 +207,16 @@
       const hr = h('input', { type: 'range', min: 4, max: 10, step: 0.5, value: roomH, oninput: () => { hv.textContent = (+hr.value).toFixed(1) + ' m'; applyH(+hr.value); clearTimeout(hT); hT = setTimeout(() => store && store.set({ [HKEY]: roomH }), 300); } });
       el.append(h('div', { class: 'dc-row' }, h('label', { class: 'dc-color' }, 'Tinggi ruang utama', hr, hv), h('span', { class: 'muted' }, 'Ruangan lain: Atur rumah')));
     }
-    const cfg = room[sel] || null, name = SURF.find((s) => s[0] === sel)[1];
-    el.append(h('div', { class: 'dc-surf' }, ...SURF.map(([id, label]) => h('button', { class: id === sel ? 'on' : '', onclick: () => { sel = id; draw(); DDRoom.look(id); } }, label))));
+    const wl = wallsApi() ? DDRoom.walls.list() : [];
+    if (rsel && !wl.some((x) => x.id === rsel)) { rsel = null; sel = 'back'; }
+    if (wl.length) {
+      const rs = h('select', { onchange: () => { rsel = rs.value || null; sel = rsel ? '*' : 'back'; draw(); if (!rsel) DDRoom.look(sel); } }, h('option', { value: '' }, 'Ruang utama'), ...wl.map((x) => h('option', { value: x.id }, x.name)));
+      rs.value = rsel || '';
+      el.append(h('div', { class: 'dc-row' }, h('label', { class: 'dc-color' }, 'Ruangan', rs), h('span', { class: 'muted' }, 'Pilih ruangan untuk mengganti dinding dalamnya')));
+    }
+    const SL = rsel ? WALLS : SURF;
+    const cfg = (rsel ? roomWall() : room[sel]) || null, name = SL.find((s) => s[0] === sel)[1];
+    el.append(h('div', { class: 'dc-surf' }, ...SL.map(([id, label]) => h('button', { class: id === sel ? 'on' : '', onclick: () => { sel = id; draw(); if (!rsel) DDRoom.look(id); } }, label))));
     el.append(h('h4', {}, 'Wallpaper — ' + name));
     const grid = h('div', { class: 'dc-grid' });
     grid.append(h('button', { class: 'dc-p' + (!cfg ? ' on' : ''), onclick: () => set(null) }, h('div', { class: 'dc-def' }, 'Bawaan'), h('span', {}, 'Bawaan')));
@@ -231,6 +252,7 @@
   // hanya gambar data URL: kiriman host tidak boleh membuat tamu memuat alamat luar
   const isImg = (s) => typeof s === 'string' && s.startsWith('data:image/');
   window.DDDecor = {
+    composeWall: (cfg, W, H) => composeAt(W, H, cfg),
     data: () => ({ room, photos, h: window.DDRoom ? DDRoom.roomHeight : roomH, sign: signText }),
     apply(v) {
       remote = remote || { room: { ...room }, photos: [] };
@@ -320,6 +342,11 @@
 
 
   async function set(cfg, keepUi) {
+    if (rsel) {
+      DDRoom.walls.set(rsel, sel === '*' ? ['n', 's', 'w', 'e'] : [sel], cfg && { ...cfg });
+      if (!keepUi) draw();
+      return;
+    }
     if (cfg) room[sel] = cfg; else delete room[sel];
     await applySurface(sel); persist();
     if (!keepUi) draw();
@@ -331,9 +358,9 @@
     fr.onload = () => {
       const i = new Image();
       i.onload = () => {
-        const k = Math.min(1, 1600 / Math.max(i.width, i.height));
+        const k = Math.min(1, (rsel ? 1024 : 1600) / Math.max(i.width, i.height));
         const c = mk(i.width * k, i.height * k, (g, w, hh) => g.drawImage(i, 0, 0, w, hh));
-        set({ type: 'image', image: c.toDataURL('image/jpeg', 0.82), mode: 'cover', repeat: 4 });
+        set({ type: 'image', image: c.toDataURL('image/jpeg', rsel ? 0.75 : 0.82), mode: 'cover', repeat: 4 });
       };
       i.onerror = () => App.toast('Gambar tidak bisa dibuka');
       i.src = fr.result;
@@ -345,6 +372,7 @@
   mount();
 
   const boot = async () => {
+    if (DDRoom.walls) DDRoom.walls.refresh();
     DDRoom.edit.mountPhotos(photoBox);
     DDRoom.photos.onPick((id) => { psel = id; drawPhotos(); });
     DDRoom.photos.onMove((id, s) => { const p = photos.find((x) => x.id === id); if (p) { Object.assign(p, { wall: s.wall, u: s.u, y: s.y }); photoSave(); } });
@@ -364,7 +392,7 @@
   window.DDPanels = window.DDPanels || {};
   window.DDPanels.decor = {
     el, side: true, live: true,
-    show() { el.classList.add('on'); draw(); if (window.DDRoom) DDRoom.look(sel); },
+    show() { el.classList.add('on'); draw(); if (window.DDRoom && !rsel) DDRoom.look(sel); },
     hide() { el.classList.remove('on'); },
   };
 })();

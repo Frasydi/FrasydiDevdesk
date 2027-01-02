@@ -7,6 +7,17 @@ test('nada piano: A di oktaf 4 = 440 Hz, naik satu oktaf jadi dua kali', () => {
   assert.ok(Math.abs(P.noteFreq(P.KEYMAP.k, 4) - 2 * P.noteFreq(P.KEYMAP.a, 4)) < 1e-9);
 });
 
+test('drum & gitar: tombol yang terdaftar dipakai, yang lain tidak', () => {
+  const ctl = { redraw() {} }, o = { muted: () => true };
+  [[P.drum(ctl, o), P.DRUMS], [P.guitar(ctl, o), P.CHORDS]].forEach(([page, keys]) => {
+    Object.keys(keys).forEach((k) => assert.strictEqual(page.onKey({ key: k.toUpperCase() }), true));
+    assert.strictEqual(page.onKey({ key: 'q' }), false);
+    const pads = [];
+    page.draw({ label() {}, add: (id) => pads.push(id) });
+    assert.strictEqual(pads.length, Object.keys(keys).length);
+  });
+});
+
 test('snake: maju, makan, tidak bisa berbalik, mati kena dinding', () => {
   let s = { ...P.newSnake(() => 0), food: [6, 6] };
   assert.deepStrictEqual(P.turnSnake(s, [-1, 0]).next, [1, 0]);

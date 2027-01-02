@@ -144,6 +144,10 @@ body.staging>.azan-banner{visibility:visible!important}
 body:not(.flat) #mp-phone header #gfx select{flex:none;width:100%}
 #fpsmeter{display:none;position:fixed;left:8px;bottom:8px;z-index:30;padding:2px 8px;border-radius:6px;background:rgba(0,0,0,.55);color:#86efac;font:600 11px ui-monospace,Consolas,monospace;pointer-events:none}
 body.flat #fpsmeter{display:none!important}
+#dbgview{display:none;position:fixed;right:8px;bottom:8px;z-index:30;width:320px;padding:4px;border-radius:8px;background:rgba(0,0,0,.72);color:#e5e7eb;font:11px/1.4 ui-monospace,Consolas,monospace;pointer-events:none}
+#dbgview canvas{display:block;width:100%;border:1px solid #facc15;border-radius:4px;box-sizing:border-box}
+#dbgview b{display:block;color:#facc15}
+body.flat #dbgview{display:none!important}
 #phonecam{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;gap:8px}
 #phonecam canvas{flex:1;min-height:0;max-width:100%;aspect-ratio:9/16;border-radius:14px;background:#000}
 #phonecam .pc-row{display:flex;gap:8px}
@@ -265,6 +269,8 @@ body:not(.flat) #panel{--acc:var(--fx);--acc2:var(--fx)}
 .editbar .eb-gt{flex:0 0 100%;text-align:left;font-size:11px;color:#7dd3fc}
 .editbar button.eb-fb{display:inline-flex;flex-direction:column;align-items:center;gap:2px;width:78px;padding:4px 4px 5px;font-size:10.5px;line-height:1.15;text-align:center}
 .editbar .eb-ic{width:48px;height:48px;object-fit:contain;pointer-events:none}
+.editbar button.eb-has{position:relative}
+.editbar .eb-n{position:absolute;top:3px;right:3px;min-width:16px;padding:0 4px;border-radius:8px;background:#6d5dfc;color:#fff;font-size:9.5px;line-height:15px;pointer-events:none}
 .editbar button{padding:5px 10px;font-size:12px}
 .editbar button:disabled{opacity:.4;cursor:not-allowed}
 .pedbar{left:auto;right:14px;bottom:auto;top:70px;transform:none;align-items:stretch;max-height:calc(100vh - 100px);overflow:auto;width:min(380px,calc(100vw - 28px))}

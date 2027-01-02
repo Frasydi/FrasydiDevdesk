@@ -1,4 +1,4 @@
-/* Halaman panggung 3D untuk furnitur ruang tamu: piano, arcade Snake, jam fokus, stasiun cuaca.
+/* Halaman panggung 3D untuk furnitur ruang tamu & studio: piano, drum, gitar, arcade Snake, jam fokus, stasiun cuaca.
    Tiap fungsi mengembalikan spesifikasi s3d (screen3d.js) tanpa posisi. */
 (() => {
   /* ---------- piano ---------- */
@@ -12,18 +12,36 @@
 
   /* ---------- suara: satu konteks, keluar ke speaker dan ke rekaman HP ---------- */
   let ac = null, out = null, tap = null;
-  function tone(freq, { type = 'triangle', sec = 0.3, vol = 0.22, over = 0 } = {}) {
+  function wake() {
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
+    if (!AC) return false;
     if (!ac) {
       ac = new AC(); out = ac.createGain(); out.connect(ac.destination);
       if (ac.createMediaStreamDestination) { tap = ac.createMediaStreamDestination(); out.connect(tap); }
     }
     if (ac.state === 'suspended') ac.resume().catch(() => {});
-    const t = ac.currentTime;
+    return true;
+  }
+  let hiss = null;
+  // desis tersaring highpass: snare dan simbal
+  function noise({ f = 4000, sec = 0.1, vol = 0.2 } = {}) {
+    if (!wake()) return;
+    if (!hiss) {
+      hiss = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+      const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const t = ac.currentTime, s = ac.createBufferSource(), g = ac.createGain(), hp = ac.createBiquadFilter();
+    s.buffer = hiss; s.loop = true; hp.type = 'highpass'; hp.frequency.value = f;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + sec);
+    s.connect(hp); hp.connect(g); g.connect(out); s.start(t); s.stop(t + sec + 0.05);
+  }
+  function tone(freq, { type = 'triangle', sec = 0.3, vol = 0.22, over = 0, at = 0, to = 0 } = {}) {
+    if (!wake()) return;
+    const t = ac.currentTime + at;
     [[freq, vol], over && [freq * over, vol * 0.2]].filter(Boolean).forEach(([f, v]) => {
       const o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
       o.type = type; o.frequency.value = f; lp.type = 'lowpass'; lp.frequency.value = 3200;
+      if (to) { o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + sec); }
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + sec);
       o.connect(lp); lp.connect(g); g.connect(out); o.start(t); o.stop(t + sec + 0.05);
     });
@@ -63,6 +81,59 @@
       onKey(e) { const n = KEYMAP[e.key.toLowerCase()]; if (n === undefined) return false; if (!e.repeat) play(n); return true; },
     };
   }
+
+  /* ---------- drum & gitar ---------- */
+  // tombol -> [nama, warna, nada {freq, to, sec, vol}, desis {f, sec, vol}]
+  const DRUMS = {
+    a: ['Kick', '#7c3aed', { freq: 150, to: 45, sec: 0.35, vol: 0.5 }, null],
+    s: ['Snare', '#db2777', { freq: 210, to: 140, sec: 0.12, vol: 0.2 }, { f: 1800, sec: 0.18, vol: 0.22 }],
+    d: ['Hi-hat', '#ca8a04', null, { f: 7500, sec: 0.06, vol: 0.14 }],
+    f: ['Hi-hat buka', '#a16207', null, { f: 7000, sec: 0.4, vol: 0.12 }],
+    g: ['Tom', '#2563eb', { freq: 220, to: 130, sec: 0.25, vol: 0.34 }, null],
+    h: ['Floor tom', '#0e7490', { freq: 130, to: 70, sec: 0.4, vol: 0.38 }, null],
+    j: ['Crash', '#b45309', null, { f: 4200, sec: 1.4, vol: 0.18 }],
+    k: ['Ride', '#4d7c0f', { freq: 880, sec: 0.5, vol: 0.05 }, { f: 6000, sec: 0.5, vol: 0.07 }],
+  };
+  // tombol -> [akor, frekuensi senar dari rendah ke tinggi]
+  const CHORDS = {
+    a: ['C', [130.8, 164.8, 196, 261.6, 329.6]],
+    s: ['G', [98, 123.5, 146.8, 196, 246.9, 392]],
+    d: ['D', [146.8, 220, 293.7, 370]],
+    f: ['Am', [110, 164.8, 220, 261.6, 329.6]],
+    g: ['Em', [82.4, 123.5, 164.8, 196, 246.9, 329.6]],
+    h: ['F', [87.3, 130.8, 174.6, 220, 261.6, 349.2]],
+  };
+  // pad yang bisa diklik/diseret; dipakai drum dan akor gitar
+  function padPage(ctl, { id, title, keys, play, hint }) {
+    const lit = {}, held = {};
+    function hit(k) { lit[k] = performance.now(); play(k); ctl.redraw(); }
+    function draw(ui) {
+      ui.label('title', title, { y: 245, w: 360, h: 54, size: 28 });
+      const list = Object.entries(keys), cols = Math.ceil(list.length / 2);
+      list.forEach(([k, [name, color = '#6d28d9']], i) => {
+        const down = performance.now() - (lit[k] || -1e9) < 150, fill = down ? '#a5b4fc' : color;
+        ui.add('pad-' + k, {
+          pos: [((i % cols) - (cols - 1) / 2) * 232, 85 - Math.floor(i / cols) * 210, down ? -14 : 0], sig: fill,
+          drag: () => { if (!held[k]) { held[k] = true; hit(k); } }, end: () => { held[k] = false; },
+          make: (m) => m.plate(210, 188, 34, fill, (g) => { m.write(g, name, 105, 82, { size: 32, weight: 700, color: '#ffffff' }); m.write(g, k.toUpperCase(), 105, 146, { size: 22, color: '#e2e8f0' }); }),
+        });
+      });
+      ui.label('hint', hint, { y: -265, w: 520, h: 38, size: 18, color: '#aab1cc' });
+    }
+    return {
+      id, size: [1000, 600], tilt: 0.4, refresh: 0.05, draw,
+      onKey(e) { const k = e.key.toLowerCase(); if (!Object.hasOwn(keys, k)) return false; if (!e.repeat) hit(k); return true; },
+    };
+  }
+  // o: { muted() }
+  const drum = (ctl, o) => padPage(ctl, {
+    id: 'drum', title: 'Drum set', keys: DRUMS, hint: 'Klik pad atau ketik hurufnya',
+    play(k) { if (o.muted()) return; const [, , note, hh] = DRUMS[k]; if (note) tone(note.freq, { ...note, type: 'sine' }); if (hh) noise(hh); },
+  });
+  const guitar = (ctl, o) => padPage(ctl, {
+    id: 'gitar', title: 'Gitar akustik', keys: CHORDS, hint: 'Klik akor atau ketik hurufnya untuk memetik',
+    play(k) { if (!o.muted()) CHORDS[k][1].forEach((f, i) => tone(f, { sec: 1.6, vol: 0.09, over: 2, at: i * 0.028 })); },
+  });
 
   /* ---------- arcade: Snake ---------- */
   const COLS = 16, ROWS = 12, CELL = 40;
@@ -203,7 +274,7 @@
     return { id: 'cuaca', size: [1000, 680], tilt: 0.18, turn: -0.2, refresh: 0.5, draw };
   }
 
-  const api = { KEYMAP, isBlack, noteFreq, newSnake, turnSnake, stepSnake, tone, audio, piano, arcade, fokus, cuaca, COLS, ROWS };
+  const api = { KEYMAP, isBlack, noteFreq, newSnake, turnSnake, stepSnake, tone, audio, piano, drum, guitar, DRUMS, CHORDS, arcade, fokus, cuaca, COLS, ROWS };
   if (typeof window !== 'undefined') window.DDPlay = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

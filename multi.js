@@ -645,7 +645,7 @@
     lastSent = key; send({ t: 'move', x: r(m.x), z: r(m.z), yaw: r(m.yaw), pitch: r(m.pitch), anim: m.anim });
   }, 100);
 
-  window.DDMulti = { refreshGate: () => renderGate(), enterClass: (id) => send({ t: 'class_enter', id, name: myName(), avatar: myAvatar() }), log, get phoneOpen() { return !!S.phone; }, get status() { return S.status; }, get room() { return S.room; }, get me() { return S.me; }, get players() { return [...S.players.values()]; }, send, connect: () => connect(true), openLogs: () => toggleLogs(true), openPhone: () => togglePhone(true), openGate: () => toggleGate(true), closeGate: () => toggleGate(false), goHome: enterHome, get name() { return myName(); },
+  window.DDMulti = { refreshGate: () => renderGate(), enterClass: (id) => send({ t: 'class_enter', id, name: myName(), avatar: myAvatar() }), log, get phoneOpen() { return !!S.phone; }, get status() { return S.status; }, get room() { return S.room; }, get me() { return S.me; }, get players() { return [...S.players.values()]; }, send, connect: () => connect(true), openLogs: () => toggleLogs(true), openPhone: () => togglePhone(true), openGate: (tab) => { if (tab) S.gateTab = tab; toggleGate(true); }, closeGate: () => toggleGate(false), goHome: enterHome, get name() { return myName(); },
     hostRoom: () => { S.gateErr = ''; send({ t: 'create', name: myName(), avatar: myAvatar(), table: { shape: 'bulat', seats: 8 } }); },
     joinRoom: (code) => { S.gateErr = ''; send({ t: 'join', code, name: myName(), avatar: myAvatar() }); } };
 })();

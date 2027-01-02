@@ -66,6 +66,8 @@ test('efek benda HD menyala hanya di gaya HD dan bisa dikembalikan ke Kartun', (
   assert.deepStrictEqual([lamp.intensity, bed.visible, fx.state.softbox], [2, true, true]);
   fx.update(0.02, [], new T.Vector3(40, 1, 0));
   assert.strictEqual(water.material, glass, 'air jauh tidak memakai transmisi');
+  fx.update(0.02, [], new T.Vector3(0, 1, 5));
+  assert.strictEqual(water.material, glass, 'air di seberang ruangan tidak memicu render tambahan');
   fx.update(0.02, [], new T.Vector3(2, 1, 0));
   assert.strictEqual(water.material.transmission, 1);
   fx.configure(cfg, false);

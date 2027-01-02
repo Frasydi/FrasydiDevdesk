@@ -21,10 +21,12 @@
   }
 
   // buku yang dibawa (tinggi halaman 2): jarak & geser kamera overlay. fill = porsi tinggi layar, mid = pusat buku (NDC)
-  function heldView(W, aspect, big, closed, fov = 26) {
-    const tan = Math.tan((fov * Math.PI) / 360), fill = big ? 0.8 : 0.42, mid = big ? 0.05 : -0.44, halfW = closed ? W / 2 : W;
-    const d = Math.max(1 / (tan * fill), (halfW + 0.12) / (tan * aspect * (big ? 0.94 : 0.7)));
-    return { d, x: closed ? W / 2 : 0, y: -mid * d * tan };
+  // opt: { zoom 1..2.5 mendekatkan kamera, focus = satu halaman saja (side -1 kiri / 1 kanan) }
+  function heldView(W, aspect, big, closed, fov = 26, opt = {}) {
+    const tan = Math.tan((fov * Math.PI) / 360), focus = !!opt.focus, zoom = clamp(opt.zoom || 1, 1, 2.5);
+    const fill = focus ? 0.9 : big ? 0.8 : 0.42, mid = focus ? 0.02 : big ? 0.05 : -0.44, halfW = focus || closed ? W / 2 : W;
+    const d = Math.max(1 / (tan * fill), (halfW + 0.12) / (tan * aspect * (focus || big ? 0.94 : 0.7))) / zoom;
+    return { d, x: closed ? W / 2 : focus ? (opt.side < 0 ? -W / 2 : W / 2) : 0, y: -mid * d * tan };
   }
   // info buku dari pemain lain: hanya judul & warna yang valid
   function bookInfo(v) {
@@ -33,7 +35,7 @@
   }
   // tiap rak punya katalog sendiri; buku lama atau yang raknya sudah dihapus masuk rak utama
   const MAIN_SHELF = 'stack';
-  const shelfOf = (meta, ids) => (meta.shelf && ids.includes(meta.shelf) ? meta.shelf : MAIN_SHELF);
+  const shelfOf = (meta, ids, main = MAIN_SHELF) => (meta.shelf && ids.includes(meta.shelf) ? meta.shelf : main);
   const fileSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
   // susunan punggung buku di rak; rows = [[y, x0, x1]] menurut urutan diisi, buku yang tidak muat tidak digambar
   function shelfSlots(books, rows, k = 1) {
@@ -181,7 +183,7 @@
     const showScreen = (id, draw, onClose, onWheel) => screen.open({ id, ...at, size: [1000, 680], tilt: 0.2, turn: id === 'rak' ? 0.14 : 0.3, near: 130, draw, onClose, onWheel });
     const hideScreen = () => { if (screen.id === 'rak' || screen.id === 'sampul') screen.hide(); };
     let at = null, shelfNow = null; // null = tampilkan semua buku (mis. saat bertamu)
-    const mine = () => (shelfNow ? list.filter((m) => shelfOf(m, shelfNow.ids) === shelfNow.id) : list);
+    const mine = () => (shelfNow ? list.filter((m) => shelfOf(m, shelfNow.ids, shelfNow.main) === shelfNow.id) : list);
 
     /* ----- letak buku: di rak (at kosong), di atas meja (at), atau di tangan ----- */
     const guestAt = new Map(); // bertamu: buku tuan rumah hanya dipindah di layar sendiri
@@ -456,16 +458,34 @@
       for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
       const front = new T.Mesh(leafGeo, pageMat(paper)), back = new T.Mesh(backGeo, pageMat(paper, T.BackSide));
       front.frustumCulled = back.frustumCulled = false; book.add(front, back);
-      // tangan yang memegang buku (hanya saat dibawa): ibu jari di atas halaman, lengan di bawah
-      const skin = new T.MeshBasicMaterial({ color: (o.skin && o.skin()) || 0xf0c4a0, toneMapped: false }), sleeve = new T.MeshBasicMaterial({ color: 0x3b82f6, toneMapped: false });
+      // tangan 3D yang memegang buku (hanya saat dibawa): bahan berlampu, ruas jari dan sendi bulat, ibu jari di atas halaman, lengan di bawah
+      scene.add(new T.HemisphereLight(0xfff4e6, 0x2a2438, 1.05));
+      const sun = new T.DirectionalLight(0xffffff, 1.6); sun.position.set(-1.5, 2.5, 4); scene.add(sun);
+      const skin = new T.MeshStandardMaterial({ color: (o.skin && o.skin()) || 0xf0c4a0, roughness: 0.62, metalness: 0 }), sleeve = new T.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.85, metalness: 0 });
+      const Y = new T.Vector3(0, 1, 0);
       const hands = [-1, 1].map((s) => {
-        const g = new T.Group(), add = (r, len, mat, x, y, z, rz) => { const m = new T.Mesh(new T.CapsuleGeometry(r, len, 4, 10), mat); m.position.set(x, y, z); m.rotation.z = rz; g.add(m); };
-        add(0.075, 0.24, skin, -s * 0.05, 0.14, 0.09, s * 0.75);
-        add(0.16, 0.14, skin, s * 0.1, -0.08, -0.05, -s * 0.5);
-        add(0.19, 0.7, sleeve, s * 0.34, -0.62, -0.1, s * 0.55);
+        const g = new T.Group(), P = (x, y, z) => new T.Vector3(s * x, y, z);
+        const ball = (p, r, mat, sx, sy, sz) => { const m = new T.Mesh(new T.SphereGeometry(r, 16, 12), mat || skin); m.position.copy(p); m.scale.set(sx || 1, sy || 1, sz || 1); g.add(m); return m; };
+        const limb = (a, b, r0, r1, mat) => {
+          const d = new T.Vector3().subVectors(b, a), m = new T.Mesh(new T.CylinderGeometry(r1, r0, d.length(), 14, 1), mat || skin);
+          m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(Y, d.normalize()); g.add(m); return m;
+        };
+        // telapak tangan di tepi luar buku
+        ball(P(0.02, 0.0, -0.02), 0.15, skin, 1.0, 1.05, 0.62);
+        // tiga jari melingkar di tepi luar sampul, tiap jari dua ruas dengan sendi
+        [0, 1, 2].forEach((i) => {
+          const y = -0.07 + i * 0.13, k = [P(0.1, y, -0.05), P(0.22, y + 0.005, -0.1), P(0.22, y + 0.01, -0.2), P(0.09, y + 0.015, -0.24)];
+          limb(k[0], k[1], 0.046, 0.04); ball(k[1], 0.042); limb(k[1], k[2], 0.04, 0.036); ball(k[2], 0.037); limb(k[2], k[3], 0.036, 0.03); ball(k[3], 0.03);
+        });
+        // ibu jari menekan tepi halaman ke dalam
+        const th = [P(-0.05, -0.08, 0.02), P(-0.13, 0.06, 0.08), P(-0.22, 0.2, 0.085)];
+        limb(th[0], th[1], 0.065, 0.055); ball(th[1], 0.057); limb(th[1], th[2], 0.055, 0.045); ball(th[2], 0.047, skin, 1, 1.1, 0.9);
+        // lengan turun keluar layar
+        const wrist = P(0.1, -0.2, -0.06), elbow = P(0.42, -0.95, -0.18);
+        limb(wrist, elbow, 0.12, 0.19, sleeve); ball(wrist, 0.125, sleeve); ball(elbow, 0.19, sleeve);
+        limb(P(0.07, -0.12, -0.04), wrist, 0.1, 0.11, skin);
         g.visible = false; book.add(g); return g;
-      });
-      return { scene, camera, book, paper, left, right, boardL, boardR, stacks, front, back, skin, hands, bg: scene.background };
+      });      return { scene, camera, book, paper, left, right, boardL, boardR, stacks, front, back, skin, hands, bg: scene.background };
     }
     const setMap = (mesh, tex) => { if (mesh.material.map !== tex) mesh.material.map = tex; };
 
@@ -578,7 +598,9 @@
     let pageText = null, slider = null, saveT = 0;
     function label() {
       if (!rd) return;
-      const s = rd.flip ? rd.flip.to : rd.s, pages = s < 0 ? [] : spreadPages(s, rd.meta.pages).filter(Boolean);
+      const s = rd.flip ? rd.flip.to : rd.s;
+      let pages = s < 0 ? [] : spreadPages(s, rd.meta.pages).filter(Boolean);
+      if (rd.focus && rd.carry && view !== 'read' && pages.length > 1) pages = [spreadPages(s, rd.meta.pages)[rd.side < 0 ? 0 : 1]];
       const text = s < 0 ? 'Sampul' : 'Halaman ' + pages.join('–') + ' / ' + rd.meta.pages;
       heldText.textContent = text;
       if (view !== 'read') return;
@@ -632,29 +654,39 @@
       const tint = new T.Color(meta.color);
       sc.boardL.material.color.copy(tint); sc.boardR.material.color.copy(tint);
       const endpaper = paperTex('#' + tint.clone().lerp(new T.Color('#f3ecdc'), 0.72).getHexString());
-      rd = { from, meta: { ...meta }, pdf, cover: coverTex, endpaper, W: H * meta.aspect, s: -1, flip: null, cache: new Map(), busy: false, zoom: 1, pan: { x: 0, y: 0 }, cam: { x: H * meta.aspect / 2, y: 0, d: 0 }, dirty: true, sharpAt: 0, texH: 0, carry: false };
+      rd = { from, meta: { ...meta }, pdf, cover: coverTex, endpaper, W: H * meta.aspect, s: -1, flip: null, cache: new Map(), busy: false, zoom: 1, pan: { x: 0, y: 0 }, cam: { x: H * meta.aspect / 2, y: 0, d: 0 }, dirty: true, sharpAt: 0, texH: 0, carry: false, hz: 1, focus: false, side: 1, intro: 1, tilt: -0.32, autoOpen: false };
       return true;
     }
-    async function read(meta) { if (await load(meta)) enterReader(); }
+    // membaca = memegang buku di tangan (bukan layar penuh); sampul dibuka setelah buku terangkat. Layar penuh tetap ada lewat Enter
+    async function read(meta) { if (!(await load(meta))) return; rd.autoOpen = rd.s < 0; carry(); }
 
     function enterReader() {
       view = 'read'; message = ''; hideScreen(); readingClass(true);
       sc.scene.background = sc.bg; sc.book.position.set(0, 0, 0); sc.book.rotation.x = -0.07;
       sc.hands.forEach((h) => { h.visible = false; });
       rd.zoom = 1; rd.pan.x = rd.pan.y = 0; rd.cam.d = 0;
-      showReader(); layout(); rd.texH = wantedHeight(); pump();
+      showReader(); layout(); rd.texH = wantedHeight(); pump(); veil(root, 320);
+    }
+    // tirai gelap yang memudar: peralihan halus antara dunia & layar penuh
+    function veil(parent, ms) {
+      const v = el('div'); v.style.cssText = 'position:fixed;inset:0;background:#14111c;pointer-events:none;z-index:60';
+      parent.append(v);
+      const a = v.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'ease-out' }); a.onfinish = a.oncancel = () => v.remove();
     }
 
     /* ----- bawa buku sambil jalan ----- */
     const heldBar = el('div'); heldBar.id = 'heldbar';
     const heldText = el('span', 'bk-page');
     const keyed = (icon, text, key, fn) => { const b = btn(icon, text, fn); b.append(el('kbd', '', key)); return b; };
-    let sizeBtn = null;
+    let sizeBtn = null, focusBtn = null;
     function buildBar() {
       const prev = keyed('chevron-left', '', 'Q', () => flip(-1)), next = keyed('chevron-right', '', 'R', () => flip(1));
       prev.title = 'Halaman sebelumnya'; next.title = 'Halaman berikutnya';
-      sizeBtn = keyed('search', 'Besarkan', 'H', () => resizeHeld());
-      heldBar.replaceChildren(prev, heldText, next, sizeBtn, keyed('expand', 'Layar penuh', 'Enter', () => expand()), el('small', '', 'Bidik meja / rak lalu E untuk menaruh'));
+      sizeBtn = keyed('search', 'Besarkan', '2', () => resizeHeld());
+      focusBtn = keyed('eye', '1 halaman', '1', () => focusHeld());
+      const zout = keyed('minus', '', '-', () => zoomHeld(-1)), zin = keyed('plus', '', '+', () => zoomHeld(1));
+      zout.title = 'Jauhkan (- atau scroll turun)'; zin.title = 'Dekatkan (+ atau scroll naik)';
+      heldBar.replaceChildren(prev, heldText, next, sizeBtn, focusBtn, zout, zin, keyed('expand', 'Layar penuh', 'Enter', () => expand()), el('small', '', 'Scroll zoom · Bidik meja / rak lalu E untuk menaruh'));
     }
     buildBar(); document.body.append(heldBar);
     const hud = (show) => heldBar.classList.toggle('on', !!show && !!(rd && rd.carry) && !active);
@@ -665,16 +697,17 @@
       sc.scene.background = null; sc.hands.forEach((h) => { h.visible = true; });
       if (o.skin) sc.skin.color.set(o.skin() || 0xf0c4a0);
       if (rd.flip) { rd.s = rd.flip.to; rd.flip = null; }
-      rd.cam.d = 0; rd.dirty = true; rd.texH = handHeight(); label(); pump();
+      rd.cam.d = 0; rd.intro = 0; rd.tilt = tiltOf(); rd.dirty = true; rd.texH = handHeight(); label(); pump();
     }
     async function carry(meta, bg) {
       if (meta && !(await load(meta, bg))) return false;
       if (!rd) return false;
       rd.carry = true;
       setSpot(rd.meta.id, { at: null });
-      if (rd.s < 0 && rd.meta.lastPage > 1) rd.s = spreadOfPage(rd.meta.lastPage, rd.meta.pages);
+      if (rd.s < 0 && rd.meta.lastPage > 1 && !rd.autoOpen) rd.s = spreadOfPage(rd.meta.lastPage, rd.meta.pages);
+      const wasReading = view === 'read';
       if (active) { active = false; view = ''; if (dropEditor) dropEditor(); hideScreen(); readingClass(false); root.className = ''; root.replaceChildren(); o.exit(); }
-      toHand();
+      toHand(); if (wasReading) veil(document.body, 280);
       if (o.taken) o.taken();
     }
     function putAway() {
@@ -682,10 +715,33 @@
       if (view === 'read') { rd.carry = false; changed(); } else unload();
       hud(false); if (o.sfx) o.sfx();
     }
-    function flip(d) { if (rd && rd.carry && !active) step(d); }
+    // mode 1 halaman: membalik maju/mundur per halaman (kiri lalu kanan), lembar baru dibalik setelah sisi kedua
+    function flip(d) {
+      if (!rd || !rd.carry || active) return;
+      if (rd.focus && !rd.flip && rd.s >= 0) {
+        const pg = spreadPages(rd.s, rd.meta.pages);
+        if (d > 0 && rd.side < 0 && pg[1]) { rd.side = 1; rd.dirty = true; label(); if (o.sfx) o.sfx(); return; }
+        if (d < 0 && rd.side > 0 && pg[0]) { rd.side = -1; rd.dirty = true; label(); if (o.sfx) o.sfx(); return; }
+      }
+      step(d);
+      if (rd.focus) { const t = rd.flip ? rd.flip.to : rd.s, pg = t < 0 ? [0, 0] : spreadPages(t, rd.meta.pages); rd.side = d > 0 ? (pg[0] ? -1 : 1) : (pg[1] ? 1 : -1); label(); }
+    }
+    const tiltOf = () => (rd.focus ? -0.12 : big ? -0.06 : -0.32);
+    function focusHeld() {
+      if (!rd || !rd.carry || active) return;
+      rd.focus = !rd.focus;
+      if (rd.focus && rd.s >= 0) rd.side = spreadPages(rd.s, rd.meta.pages)[1] ? 1 : -1;
+      window.DDIcon.set(focusBtn, 'eye', rd.focus ? '2 halaman' : '1 halaman'); focusBtn.append(el('kbd', '', '1'));
+      label(); if (o.sfx) o.sfx();
+    }
+    // dir: +1/-1 = satu langkah tombol; factor = kelipatan kontinu (scroll mouse)
+    function zoomHeld(dir, factor) {
+      if (!rd || !rd.carry || active) return;
+      rd.hz = clamp(rd.hz * (factor || (dir > 0 ? 1.25 : 0.8)), 1, 2.5); if (rd.hz < 1.02) rd.hz = 1;
+    }
     function resizeHeld() {
       if (!rd || !rd.carry || active) return;
-      big = !big; window.DDIcon.set(sizeBtn, 'search', big ? 'Kecilkan' : 'Besarkan'); sizeBtn.append(el('kbd', '', 'H'));
+      big = !big; window.DDIcon.set(sizeBtn, 'search', big ? 'Kecilkan' : 'Besarkan'); sizeBtn.append(el('kbd', '', '2'));
       if (o.sfx) o.sfx();
     }
     function expand() {
@@ -699,13 +755,18 @@
         rd.flip.k = Math.min(1, rd.flip.k + dt / 0.55); rd.dirty = true;
         if (rd.flip.k >= 1) { rd.s = rd.flip.to; rd.flip = null; pump(); }
       }
-      const aspect = innerWidth / innerHeight, v = heldView(rd.W, aspect, big, closedNow()), cam = rd.cam, k = cam.d ? Math.min(1, dt * 10) : 1;
+      const aspect = innerWidth / innerHeight, v = heldView(rd.W, aspect, big, closedNow(), undefined, { zoom: rd.hz, focus: rd.focus, side: rd.side }), cam = rd.cam, k = cam.d ? 1 - Math.exp(-dt * 9) : 1;
       cam.x += (v.x - cam.x) * k; cam.y += (v.y - cam.y) * k; cam.d += (v.d - cam.d) * k;
       if (sc.camera.aspect !== aspect) { sc.camera.aspect = aspect; sc.camera.updateProjectionMatrix(); }
       sc.camera.position.set(cam.x, cam.y, cam.d); sc.camera.lookAt(cam.x, cam.y, 0);
-      const sway = move ? Math.min(1, move.speed / 2.8) : 0, bob = move ? move.bob : 0;
-      sc.book.position.set(Math.sin(bob) * 0.04 * sway, Math.sin(bob * 2) * 0.05 * sway, 0);
-      sc.book.rotation.x += ((big ? -0.06 : -0.32) - sc.book.rotation.x) * k;
+      // buku terangkat dari bawah layar sambil dimiringkan; sampul dibuka setelah hampir sampai
+      if (rd.intro < 1) rd.intro = Math.min(1, rd.intro + dt / 0.8);
+      const lift = Math.pow(1 - rd.intro, 3);
+      if (rd.autoOpen && rd.intro > 0.7 && !rd.flip) { rd.autoOpen = false; if (rd.s < 0) { go(spreadOfPage(rd.meta.lastPage || 1, rd.meta.pages)); rd.side = (rd.meta.lastPage || 1) % 2 === 0 ? -1 : 1; } }
+      const sway = move ? Math.min(1, move.speed / 2.8) : 0, bob = move ? move.bob : 0, t = performance.now() / 1000;
+      sc.book.position.set(Math.sin(bob) * 0.04 * sway, Math.sin(bob * 2) * 0.05 * sway + Math.sin(t * 1.6) * 0.012 - lift * 1.9, -lift * 0.6);
+      rd.tilt += (tiltOf() - rd.tilt) * k;
+      sc.book.rotation.x = rd.tilt - lift * 0.5; sc.book.rotation.z = Math.sin(bob) * 0.02 * sway + Math.sin(t * 1.1) * 0.006;
       if (rd.dirty) { rd.dirty = false; pose(); }
       const left = closedNow() ? 0 : -rd.W;
       sc.hands[0].position.set(left + 0.06, -H / 2 + 0.12, 0); sc.hands[1].position.set(rd.W - 0.06, -H / 2 + 0.12, 0);
@@ -723,7 +784,7 @@
       if (reader) {
         const closed = closedNow();
         v = { x: (closed ? rd.W / 2 : 0) + rd.pan.x, y: rd.pan.y - 0.09 / rd.zoom, d: fitDist(closed ? rd.W / 2 : rd.W) / rd.zoom };
-      } else v = heldView(rd.W, aspect, big, closedNow());
+      } else v = heldView(rd.W, aspect, big, closedNow(), undefined, { zoom: rd.hz, focus: rd.focus, side: rd.side });
       sc.camera.position.set(v.x, v.y, v.d); sc.camera.lookAt(v.x, v.y, 0);
       if (!reader) { renderer.autoClear = false; renderer.clearDepth(); }
       renderer.render(sc.scene, sc.camera); renderer.autoClear = auto;
@@ -761,7 +822,7 @@
       const jump = el('input', 'bk-jump'); jump.type = 'number'; jump.min = 1; jump.max = rd.meta.pages; jump.placeholder = 'hal.';
       jump.addEventListener('change', () => { if (jump.value) go(spreadOfPage(clamp(Math.round(+jump.value), 1, rd.meta.pages), rd.meta.pages), false); jump.value = ''; jump.blur(); });
       root.replaceChildren(stage,
-        el('div', 'bk-top', el('b', '', rd.meta.title), btn('hand', 'Bawa sambil jalan', () => carry(), 'bk-main'), btn('arrow-left', 'Daftar buku', back), btn('x', 'Tutup', close)),
+        el('div', 'bk-top', el('b', '', rd.meta.title), btn('hand', 'Pegang di tangan', () => carry(), 'bk-main'), btn('arrow-left', 'Daftar buku', back), btn('x', 'Tutup', close)),
         el('div', 'bk-bar', btn('chevron-left', '', () => step(-1)), pageText, slider, jump, btn('chevron-right', '', () => step(1)),
           btn('minus', '', () => setZoom(rd.zoom / 1.3)), btn('plus', '', () => setZoom(rd.zoom * 1.3)),
           el('small', '', 'Klik / ← → balik · Scroll zoom · Seret geser · Esc kembali')));
@@ -846,7 +907,7 @@
       refresh();
     });
     refresh();
-    return { open, close, frame, draw, overlay, repaint, hud, flip, resize: resizeHeld, expand, putAway, place, shelve, take, unsupported, get active() { return active; }, get reading() { return active && view === 'read'; },
+    return { open, close, frame, draw, overlay, repaint, hud, flip, resize: resizeHeld, focus: focusHeld, zoom: zoomHeld, expand, putAway, place, shelve, take, unsupported, get active() { return active; }, get reading() { return active && view === 'read'; },
       get held() { return rd && rd.carry ? { title: rd.meta.title.slice(0, 60), color: rd.meta.color } : null; } };
   }
 

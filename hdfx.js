@@ -3,7 +3,7 @@
 (() => {
   const OFF = { water: false, lamps: false, steam: false, softbox: false };
   // transmisi membuat three.js menggambar seluruh scene sekali lagi, jadi hanya untuk air di dekat kamera
-  const WATER_NEAR = 7;
+  const WATER_NEAR = 2.5;
 
   /* ---------- air: transmisi + pembiasan three.js, normalnya digoyang riak ---------- */
   const RIPPLE = `

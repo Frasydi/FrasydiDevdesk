@@ -9,6 +9,9 @@ test('buku tanpa rak atau raknya sudah dihapus masuk rak utama', () => {
   assert.strictEqual(B.shelfOf({ shelf: 'rak-b' }, ids), 'rak-b');
   assert.strictEqual(B.shelfOf({ shelf: 'rak-hilang' }, ids), 'stack');
   assert.strictEqual(B.shelfOf({}, ids), 'stack');
+  // rak utama dihapus: buku dititipkan ke rak lain
+  assert.strictEqual(B.shelfOf({ shelf: 'stack' }, ids, 'rak-a'), 'rak-a');
+  assert.strictEqual(B.shelfOf({ shelf: 'rak-b' }, ids, 'rak-a'), 'rak-b');
 });
 
 test('setiap halaman PDF muncul tepat sekali di bentangannya', () => {
@@ -79,4 +82,15 @@ test('pdf.js bawaan membaca jumlah & ukuran halaman', async () => {
   const v = (await doc.getPage(2)).getViewport({ scale: 1 });
   assert.deepStrictEqual([v.width, v.height], [400, 300]);
   await task.destroy();
+});
+test('mode satu halaman memusatkan satu sisi dan zoom mendekatkan kamera', () => {
+  const tan = Math.tan((13 * Math.PI) / 180);
+  for (const aspect of [0.6, 1, 16 / 9]) for (const W of [0.8, 1.41]) {
+    const l = B.heldView(W, aspect, false, false, 26, { focus: true, side: -1 }), r = B.heldView(W, aspect, false, false, 26, { focus: true, side: 1 });
+    assert.equal(l.x, -W / 2); assert.equal(r.x, W / 2);
+    assert.ok(W / 2 < l.d * tan * aspect, 'satu halaman muat');
+    assert.ok(l.d < B.heldView(W, aspect, false, false).d * 1.01 || aspect < 1);
+    const z = B.heldView(W, aspect, false, false, 26, { zoom: 2 }), n = B.heldView(W, aspect, false, false);
+    assert.ok(Math.abs(z.d - n.d / 2) < 1e-9);
+  }
 });

@@ -302,6 +302,16 @@ const SFX = (() => {
       for (let i = 0; i < 16; i++) tone(140 + Math.random() * 90, 0.07, { vol: 0.05, to: 260, at: 0.3 + i * 0.2 });
     },
     purr(pitch = 1, vol = 1) { rumble(2.2, pitch, vol); },
+    // gym: napas, pukulan ke karung, besi beradu, putaran roda
+    engah() { noise(0.35, { type: 'bandpass', f: 1100, to: 600, q: 1.5, vol: 0.09 }); noise(0.3, { type: 'bandpass', f: 700, to: 1200, q: 1.5, vol: 0.07, at: 0.45 }); },
+    pukul() { noise(0.1, { f: 700, to: 120, vol: 0.3 }); tone(110, 0.12, { vol: 0.14, to: 55 }); },
+    besi() { tone(1450, 0.22, { type: 'triangle', vol: 0.07 }); tone(2170, 0.16, { vol: 0.045, at: 0.012 }); noise(0.05, { f: 900, vol: 0.12 }); },
+    kayuh() { noise(0.6, { type: 'bandpass', f: 500, to: 1400, q: 2, vol: 0.1 }); },
+    // studio musik: riff amplifier, nada uji speaker, senandung, tepuk bergema
+    riff() { [82, 110, 123, 165, 147].forEach((f, i) => { tone(f, 0.35, { type: 'sawtooth', vol: 0.07, at: i * 0.22 }); tone(f * 1.5, 0.35, { type: 'square', vol: 0.025, at: i * 0.22 }); }); },
+    nada() { [262, 330, 392, 523].forEach((f, i) => tone(f, 0.3, { vol: 0.09, at: i * 0.2 })); },
+    nyanyi() { [[392, 0], [440, 0.4], [523, 0.8], [440, 1.3], [392, 1.7]].forEach(([f, at]) => tone(f, 0.45, { type: 'triangle', vol: 0.1, to: f * 1.02, at })); },
+    gema() { [0, 0.16, 0.32, 0.48].forEach((at, i) => noise(0.05, { type: 'bandpass', f: 1500, q: 1.2, vol: 0.22 / (i + 1), at })); },
   };
   // desktop: status dari proses utama (document.hidden tidak berubah karena backgroundThrottling mati); ekstensi: visibilitas tab
   if (window.dd && window.dd.onBackground) window.dd.onBackground(api.background);

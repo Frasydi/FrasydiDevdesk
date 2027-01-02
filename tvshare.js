@@ -50,12 +50,12 @@
   const out = new Map();
   const local = new Audio();
   const setLocalVol = (v) => { local.volume = Math.min(1, Math.max(0, v)); };
-  // kamera HP ikut memakai tangkapan yang sama: gambarnya ditempel ke layar TV 3D, suaranya direkam
+  // host juga memakai tangkapan yang sama dengan tamu: gambar TV ditempel sebagai tekstur di layar 3D (jadi terhalang objek secara alami, tanpa overlay DOM), suaranya dimainkan ulang lokal
   let recording = false, shown = false;
   const preview = document.createElement('video');
   preview.muted = true; preview.playsInline = true;
   function showPreview() {
-    const on = !!stream && recording, T = TV();
+    const on = !!stream, T = TV();
     if (on === shown || !T) return;
     shown = on; T.remote(on ? preview : null);
   }
@@ -125,7 +125,7 @@
   const streaming = () => { const x = M(), R = x && x.room; return !!(R && R.kind === 'house' && R.own && x.status === 'online' && guests().length); };
   function wanted() {
     const T = TV();
-    if (!T || !window.dd || !window.dd.tvSource || !(recording || streaming())) return 0;
+    if (!T || !window.dd || !window.dd.tvSource) return 0;
     return T.source();
   }
   // catat alasan host belum mengirim stream (hanya saat berubah)

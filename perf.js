@@ -156,6 +156,15 @@
     for (const o of culled) o.frustumCulled = true;
   }
 
+  /* ---------- ukuran target pantulan ----------
+     Tinggi target mengikuti tinggi cermin di layar (piksel), bertingkat 1/4, 1/2, penuh agar tidak sering dialokasi ulang.
+     Turun tingkat diberi jarak supaya tidak bolak-balik di perbatasan. */
+  function mirrorHeight(screenPx, current, full) {
+    const need = screenPx * 1.25, pick = (n) => (n <= full / 4 ? full / 4 : n <= full / 2 ? full / 2 : full);
+    const up = pick(need);
+    return up >= current ? up : Math.min(current, pick(need * 1.2));
+  }
+
   /* ---------- resolusi adaptif (umpan balik + histeresis + backoff) ---------- */
   function createResScaler({ min, max }) {
     let pr = max, ema = 1 / 60, last = 0, upAt = -1e9, upWait = 6000;
@@ -225,7 +234,32 @@
     return added;
   }
 
-  const api = { bake, pickLights, createLightPool, warmUp, createResScaler, rasterTri };
+  /* Portal clipping: kotak layar (NDC) dari titik-titik dunia, dipotong di bidang dekat.
+     pts harus berurutan keliling (poligon). null = seluruhnya di belakang kamera atau di luar layar. */
+  function screenRect(camera, pts) {
+    const V = camera.matrixWorldInverse.elements, P = camera.projectionMatrix.elements, near = camera.near;
+    const v = pts.map(([x, y, z]) => [V[0] * x + V[4] * y + V[8] * z + V[12], V[1] * x + V[5] * y + V[9] * z + V[13], V[2] * x + V[6] * y + V[10] * z + V[14]]);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = (q) => { const x = (q[0] * P[0]) / -q[2], y = (q[1] * P[5]) / -q[2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
+    v.forEach((a, i) => {
+      const b = v[(i + 1) % v.length], ina = a[2] <= -near, inb = b[2] <= -near;
+      if (ina) add(a);
+      if (ina !== inb) { const t = (-near - a[2]) / (b[2] - a[2]); add([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, -near]); }
+    });
+    return x0 > 1 || x1 < -1 || y0 > 1 || y1 < -1 ? null : [x0, y0, x1, y1];
+  }
+  // apakah kotak dunia {min,max} terlihat lewat salah satu celah (rects hasil screenRect)
+  function seenThrough(camera, box, rects, pad = 0.03) {
+    const { min: a, max: b } = box, V = camera.matrixWorldInverse.elements;
+    const pts = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i & 1 ? b.x : a.x, i & 2 ? b.y : a.y, i & 4 ? b.z : a.z]);
+    const front = pts.filter(([x, y, z]) => V[2] * x + V[6] * y + V[10] * z + V[14] <= -camera.near).length;
+    if (!front) return false;
+    // kotak yang memotong bidang dekat dianggap memenuhi layar (konservatif)
+    const r = front < 8 ? [-1, -1, 1, 1] : screenRect(camera, pts);
+    return !!r && rects.some((q) => r[0] <= q[2] + pad && r[2] >= q[0] - pad && r[1] <= q[3] + pad && r[3] >= q[1] - pad);
+  }
+
+  const api = { bake, pickLights, createLightPool, warmUp, createResScaler, rasterTri, mirrorHeight, screenRect, seenThrough };
   if (typeof window !== 'undefined') window.DDPerf = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

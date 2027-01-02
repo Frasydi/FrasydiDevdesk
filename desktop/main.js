@@ -357,10 +357,12 @@ function createWindows() {
   bgWin.loadURL('fdesk://app/desktop/bg.html');
 
   dashWin = new BrowserWindow({
-    width: 1400, height: 880, backgroundColor: '#0b0d14', title: 'Frasydi Desk', autoHideMenuBar: true, icon: path.join(__dirname, 'build', 'icon.png'),
+    width: 1400, height: 880, fullscreen: true, backgroundColor: '#0b0d14', title: 'Frasydi Desk', autoHideMenuBar: true, icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload-app.js'), contextIsolation: false, sandbox: false, webviewTag: true, backgroundThrottling: false },
   });
   dashWin.setMenuBarVisibility(false);
+  // layar penuh saat dibuka; F11 untuk keluar/masuk lagi
+  dashWin.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'F11' && !i.control && !i.alt && !i.meta) { e.preventDefault(); dashWin.setFullScreen(!dashWin.isFullScreen()); } });
   if (slot > 1) dashWin.on('page-title-updated', (e, t) => { e.preventDefault(); dashWin.setTitle(`${t} (${slot})`); });
   const sendBg = () => { if (dashWin && !dashWin.isDestroyed()) dashWin.webContents.send('win:background', !dashWin.isFocused() || !dashWin.isVisible() || dashWin.isMinimized()); };
   for (const ev of ['blur', 'focus', 'show', 'hide', 'minimize', 'restore']) dashWin.on(ev, sendBg);
